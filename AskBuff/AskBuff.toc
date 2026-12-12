@@ -2,7 +2,7 @@
 ## Title: Ask Buff
 ## Notes: A movable bar lists the Paladins, Priests, Mages and Druids around you; click a buff to whisper them for it. Settings window, minimap button, /askbuff
 ## Author: nero
-## Version: 1.1.0
+## Version: 1.2.0
 ## IconTexture: Interface\Icons\Spell_Holy_SealOfWisdom
 ## OptionalDeps: EllesmereUI
 ## SavedVariables: AskBuffDB

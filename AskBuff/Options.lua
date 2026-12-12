@@ -339,6 +339,8 @@ local function BuildGeneral(page)
   Check(page, "Hide the bar while nobody can buff me", 32, Row(), "hideEmpty")
   Check(page, "Hide it in combat", 32, Row(), "hideInCombat",
     "WoW Forever hides your buffs from addons in combat, so the bar cannot tell what you are missing then.")
+  Check(page, "Clicking also targets the player", 32, Row(), "targetOnClick",
+    "So you can buff them back. Out of combat only: the game does not let addons change your target in combat.")
   Check(page, "Lock its position", 32, Row(), "locked")
   Label(page, "Which buffs", 8, Row(6), "GameFontNormal", "Header")
   Check(page, "Skip buffs I can cast myself", 8, Row(), "hideOwn",

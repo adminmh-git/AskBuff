@@ -19,6 +19,7 @@ ns.DEFAULTS = {
   hideEmpty = true,      -- hide the bar while nobody can buff you
   showActive = true,     -- buffs you already have stay on the bar, dimmed
   hideInCombat = true,
+  targetOnClick = true,  -- a click on the bar also targets that player (so you can buff them back)
   hideOwn = true,        -- leave out buffs you can cast yourself (not Paladin blessings)
   levelGate = true,      -- leave out buffs the target is too low to know
   confirm = true,        -- a chat line after each request
@@ -338,7 +339,25 @@ function ns.Usable(key, info, myLevel)
   return true
 end
 
--- The buffs that player could give you, in your order, each { key, state, left }:
+-- The best rank of a buff that player can put on you. A caster knows the ranks up to their level,
+-- and you can receive a rank from its level - 10 on. Returns the rank you would get, the number of
+-- ranks, and the best rank the caster knows (higher than the first when your level limits it).
+function ns.RankFor(key, casterLevel, myLevel)
+  local b = ns.BUFFS[key]
+  local ranks = b.ranks or { b.level }
+  if not casterLevel or casterLevel <= 0 then casterLevel = math.huge end -- unknown: assume max
+  myLevel = myLevel or Read("number", UnitLevel, "player") or 1
+  local got, known = 0, 0
+  for i, lvl in ipairs(ranks) do
+    if lvl <= casterLevel then
+      known = i
+      if lvl - 10 <= myLevel then got = i end
+    end
+  end
+  return got, #ranks, known
+end
+
+-- The buffs that player could give you, in your order, each { key, state, left, rank, ranks, known }:
 -- state "missing", "low" (runs out soon, counts as missing) or "active". Plus the missing count.
 function ns.BuffsFor(info, auras, all)
   local db, char = ns.db, ns.char
@@ -354,7 +373,9 @@ function ns.BuffsFor(info, auras, all)
         state = left > db.refreshMinutes * 60 and "active" or "low"
       end
       if state ~= "active" then missing = missing + 1 end
-      list[#list + 1] = { key = key, state = state, left = left, enabled = char.enabled[key] }
+      local rank, ranks, known = ns.RankFor(key, info.level, myLevel)
+      list[#list + 1] = { key = key, state = state, left = left, enabled = char.enabled[key],
+                          rank = rank, ranks = ranks, known = known }
     end
   end
   return list, missing
@@ -630,6 +651,11 @@ ev:SetScript("OnEvent", function(self, event, unit)
   elseif event == "UNIT_LEVEL" or event == "UNIT_CONNECTION" or event == "NAME_PLATE_UNIT_ADDED"
       or event == "NAME_PLATE_UNIT_REMOVED" or event == "GROUP_ROSTER_UPDATE" or event == "UPDATE_MOUSEOVER_UNIT" then
     ns.ChangedSoon()
+  elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+    -- PLAYER_REGEN_DISABLED comes just before the combat lockdown: the last moment the bar can
+    -- still let go of its secure target button.
+    ns.inCombat = event == "PLAYER_REGEN_DISABLED"
+    ns.Changed()
   elseif event == "SPELLS_CHANGED" then
     ns.SpellsChanged()
     ns.Changed()

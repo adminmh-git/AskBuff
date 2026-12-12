@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 (2026-12-12)
+
+- The bar is sorted by the rank you would get. The players who give you the highest rank stand on
+  top, then higher level. Your target is no longer pinned to the top; its row stays highlighted.
+  - Each icon shows that rank as a small number.
+  - The tooltip explains when your own level limits it, e.g. "Rank 4 of 6 for you (Bren knows
+    rank 6: you need level 50)".
+- A click on a row or an icon also targets that player, so you can buff them back.
+  - It works through a secure button that sits over the row or icon under the mouse.
+  - Visible players are targeted by unit, the rest by `/targetexact`.
+  - In combat a click only whispers, because the game doesn't let addons change your target there.
+  - New option "Clicking also targets the player" (on by default).
+
+**Update:** `/reload` is enough.
+
 ## 1.1.0 (2026-12-12)
 
 The bar is now a movable list of everyone around you who can buff you, in the spirit of RestedXP's

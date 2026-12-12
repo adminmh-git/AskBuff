@@ -208,10 +208,12 @@ MOCK.flush()
 check(names() == "Fenn,Cora", "group member before nearby players: " .. names())
 check(has(rowOf("Fenn").sub:GetText(), "group"), "group label")
 MOCK.setTarget(PALA)
-check(names() == "Bren,Fenn,Cora", "target on top: " .. names())
+-- Fenn's Mark: rank 5 of 7 for a level 40; Bren's and Cora's Wisdom: rank 4 of 6 (Bren higher level)
+check(names() == "Fenn,Bren,Cora", "highest rank first, then level: " .. names())
+check(rowOf("Bren").bg:IsShown(), "target still highlighted")
 AskBuffDB.maxRows = 2
 ns.Changed()
-check(names() == "Bren,Fenn", "max rows")
+check(names() == "Fenn,Bren", "max rows keep the best ranks")
 AskBuffDB.maxRows = 6
 AskBuffDB.scanNearby = false
 ns.Changed()
@@ -225,6 +227,88 @@ MOCK.plate(2, nil)
 MOCK.plate(3, nil)
 SlashCmdList.ASKBUFF("clear")
 check(names() == "Bren", "/askbuff clear forgets everyone but who is in sight")
+
+-- ------------------------------------------------ rank order
+local CASS = { name = "Cass", surname = "Wren", class = "PALADIN", level = 30 }
+SlashCmdList.ASKBUFF("clear")
+MOCK.setTarget(CASS)
+MOCK.plate(5, PALA)
+check(names() == "Bren,Cass", "a level 60 Paladin above the targeted level 30 one: " .. names())
+local bw = iconOf(rowOf("Bren"), "wisdom")
+local cw = iconOf(rowOf("Cass"), "wisdom")
+check(bw.rankText:GetText() == "4" and cw.rankText:GetText() == "2", "rank on the icons (4 and 2)")
+check(iconOf(rowOf("Bren"), "kings").rankText:GetText() == "", "no rank number on single-rank Kings")
+GameTooltip.__lines = nil
+bw.__scripts.OnEnter(bw)
+check(has(table.concat(GameTooltip.__lines, "|"), "Rank 4 of 6 for you (Bren knows rank 6: you need level 50)"),
+  "tooltip explains the level limit")
+ME.level = 60
+ns.Changed()
+check(iconOf(rowOf("Bren"), "wisdom").rankText:GetText() == "6", "at level 60 Bren gives rank 6")
+ME.level = 40
+MOCK.plate(5, nil)
+SlashCmdList.ASKBUFF("clear")
+
+-- ------------------------------------------------ a click also targets the player
+SlashCmdList.ASKBUFF("clear")
+MOCK.setTarget(nil)
+MOCK.plate(6, PALA)
+MOCK.now = MOCK.now + 600
+local br = rowOf("Bren")
+br.__scripts.OnEnter(br)
+local tb = AskBuffTargetButton
+check(tb and tb:IsShown() and tb.__secure, "secure button over the row")
+check(tb and tb:GetAttribute("type") == "target" and tb:GetAttribute("unit") == "nameplate6", "targets by unit while in sight")
+check(tb and tb.__points[2] and tb.__points[2][4] == br.nameWidth, "covers only the name part, not the icons")
+check(tb and tb:GetParent() == UIParent, "hangs off UIParent (the bar stays unprotected)")
+n = sentCount()
+tb:Click("LeftButton")
+check(MOCK.units.target == PALA, "click targets Bren")
+check(sentCount() == n + 1 and MOCK.lastSent().target == "Bren Harrow", "and whispers him")
+check(rowOf("Bren").bg:IsShown(), "his row now shows as target")
+
+MOCK.units.target = nil
+MOCK.fire("PLAYER_TARGET_CHANGED")
+local ic = iconOf(rowOf("Bren"), "kings")
+ic.__scripts.OnEnter(ic)
+check(tb.owner == ic and tb:GetAttribute("unit") == "nameplate6", "button moves over the icon")
+n = sentCount()
+tb:Click("LeftButton")
+check(MOCK.units.target == PALA and sentCount() == n + 1 and has(MOCK.lastSent().msg, "Blessing of Kings"),
+  "icon click targets and asks for Kings")
+
+MOCK.units.target = nil
+MOCK.plate(6, nil)
+br = rowOf("Bren")
+br.__scripts.OnEnter(br)
+check(tb:GetAttribute("type") == "macro" and tb:GetAttribute("macrotext") == "/targetexact Bren Harrow",
+  "out of sight: /targetexact with the full name")
+
+tb.__scripts.OnLeave(tb)
+check(not tb:IsShown() and tb.owner == nil, "released when the mouse leaves")
+
+AskBuffDB.targetOnClick = false
+br.__scripts.OnEnter(br)
+check(not tb:IsShown(), "setting off: no target button")
+AskBuffDB.targetOnClick = true
+
+-- combat: let go just before the lockdown, then a click only whispers
+AskBuffDB.hideInCombat = false
+br.__scripts.OnEnter(br)
+check(tb:IsShown(), "button back")
+MOCK.fire("PLAYER_REGEN_DISABLED")
+MOCK.combat = true
+check(not tb:IsShown(), "released at combat start")
+check(shown(), "bar stays in combat when hide-in-combat is off")
+br = rowOf("Bren")
+br.__scripts.OnEnter(br)
+check(not tb:IsShown(), "no target button in combat")
+MOCK.fire("UNIT_AURA", "player")
+check(true, "refresh in combat does not touch the secure button")
+MOCK.combat = false
+MOCK.fire("PLAYER_REGEN_ENABLED")
+AskBuffDB.hideInCombat = true
+SlashCmdList.ASKBUFF("clear")
 
 -- ------------------------------------------------ Mage target, level gate
 MOCK.setTarget(MAGE)
@@ -246,8 +330,8 @@ SlashCmdList.ASKBUFF("clear")
 -- ------------------------------------------------ combat, chat lockdown, secret values
 MOCK.setTarget(PALA)
 check(shown(), "bar back for Bren")
+MOCK.fire("PLAYER_REGEN_DISABLED") -- comes just before the lockdown
 MOCK.combat = true
-MOCK.fire("PLAYER_REGEN_DISABLED")
 check(not shown(), "bar hidden in combat")
 MOCK.aurasSecret = true
 MOCK.fire("UNIT_AURA", "player")
@@ -448,6 +532,12 @@ if EUI then
   local b = bar.rows[1].icons[1]
   check(b.ring.__color and math.abs(b.ring.__color[1] - 0.2) < 1e-9, "EUI: accent colour on the frame")
 end
+
+local errors = {}
+for _, line in ipairs(MOCK.prints) do
+  if line:find("failed:", 1, true) then errors[#errors + 1] = line end
+end
+check(#errors == 0, "no Lua errors caught by the addon: " .. table.concat(errors, " / "))
 
 print(("%d passed, %d failed"):format(passed, failed))
 return failed

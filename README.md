@@ -11,13 +11,17 @@ polite request.
   level, and their buffs.
   - Players come from your target, your group, the player under the mouse and every friendly
     player nameplate on screen.
-  - Your target's row is highlighted and always on top. Then your group, then everyone else.
+  - Sorted by the rank you would get: the players who give you the highest rank stand on top, then
+    higher level. Your target's row is highlighted. The small number on an icon is that rank. It
+    depends on their level and on yours: you can receive a rank from its level - 10 on.
   - A player who goes out of sight stays on the bar for 2 minutes, faded. A whisper still reaches
     them.
   - Click a buff icon: whisper them for that buff.
   - Click the name: ask for everything you are missing from them, in one whisper. A Paladin is
     asked for the first blessing only, because a Paladin keeps only one of their blessings on you.
   - Shift-click: ask again during the cooldown.
+  - A click also targets that player, so you can buff them back. In combat the game doesn't let
+    addons change your target, so a click there only whispers.
   - Buffs you already have are dimmed, with a check mark and the time left. Framed icons show what a
     click on the name asks for.
   - The bar hides when nobody around can buff you, and in combat.
@@ -47,6 +51,7 @@ polite request.
     - hide the bar while nobody can buff you
     - how long players out of sight stay (2 min)
     - players on the bar at most (6)
+    - clicking also targets the player
     - hide in combat
     - skip your own buffs
     - level check

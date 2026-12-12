@@ -21,6 +21,14 @@ local ALL = "Frame Button CheckButton EditBox Cooldown GameTooltip Texture FontS
 local FRAMES = "Frame Button CheckButton EditBox Cooldown GameTooltip"
 local BUTTONS = "Button CheckButton"
 
+-- A secure (protected) frame may not be moved, shown, hidden or changed during combat lockdown.
+local function Guard(s, what)
+  if s.__secure and MOCK.combat then
+    error(("mock: ADDON_ACTION_BLOCKED %s on %s in combat"):format(what, tostring(s.__name)), 3)
+  end
+end
+MOCK.Guard = Guard
+
 local function newObject(kind, name, parent)
   local o = { __kind = kind, __name = name, __parent = parent, __shown = true, __text = "", __w = 100, __h = 20,
               __scripts = {}, __points = {}, __children = {}, __alpha = 1, __scale = 1, __enabled = true }
@@ -45,8 +53,8 @@ method(ALL, "SetHeight", function(s, h) s.__h = h end)
 method(ALL, "GetWidth", function(s) return s.__w end)
 method(ALL, "GetHeight", function(s) return s.__h end)
 method(ALL, "GetSize", function(s) return s.__w, s.__h end)
-method(ALL, "SetPoint", function(s, ...) s.__points[#s.__points + 1] = { ... } end)
-method(ALL, "ClearAllPoints", function(s) s.__points = {} end)
+method(ALL, "SetPoint", function(s, ...) Guard(s, "SetPoint"); s.__points[#s.__points + 1] = { ... } end)
+method(ALL, "ClearAllPoints", function(s) Guard(s, "ClearAllPoints"); s.__points = {} end)
 method(ALL, "SetAllPoints", function() end)
 method(ALL, "GetPoint", function(s)
   local p = s.__points[1]
@@ -55,11 +63,13 @@ method(ALL, "GetPoint", function(s)
   return p[1], UIParent, p[1], p[2], p[3]
 end)
 method(ALL, "Show", function(s)
+  Guard(s, "Show")
   local was = s.__shown
   s.__shown = true
   if not was and s.__scripts.OnShow then s.__scripts.OnShow(s) end
 end)
 method(ALL, "Hide", function(s)
+  Guard(s, "Hide")
   local was = s.__shown
   s.__shown = false
   if s.__kind == "GameTooltip" then s.__owner = nil end
@@ -87,8 +97,12 @@ method(FRAMES, "HookScript", function(s, k, fn)
   local old = s.__scripts[k]
   s.__scripts[k] = function(...) if old then old(...) end fn(...) end
 end)
-method(FRAMES, "SetFrameStrata", function() end)
-method(FRAMES, "SetFrameLevel", function(s, l) s.__level = l end)
+method(FRAMES, "SetFrameStrata", function(s, v) Guard(s, "SetFrameStrata"); s.__strata = v end)
+method(FRAMES, "GetFrameStrata", function(s) return s.__strata or "MEDIUM" end)
+method(FRAMES, "SetFrameLevel", function(s, l) Guard(s, "SetFrameLevel"); s.__level = l end)
+method(FRAMES, "EnableMouseWheel", function() end)
+method(FRAMES, "SetAttribute", function(s, k, v) Guard(s, "SetAttribute"); s.__attrs = s.__attrs or {}; s.__attrs[k] = v end)
+method(FRAMES, "GetAttribute", function(s, k) return s.__attrs and s.__attrs[k] end)
 method(FRAMES, "GetFrameLevel", function(s) return s.__level or 1 end)
 method(FRAMES, "SetClampedToScreen", function() end)
 method(FRAMES, "SetMovable", function() end)
@@ -184,8 +198,11 @@ method(BUTTONS, "UnlockHighlight", function(s) s.__locked = false end)
 method(BUTTONS, "RegisterForClicks", function() end)
 method(BUTTONS, "Click", function(s, button)
   if not s.__enabled then return end
+  button = button or "LeftButton"
   if s.__kind == "CheckButton" then s.__checked = not s.__checked end
-  if s.__scripts.OnClick then s.__scripts.OnClick(s, button or "LeftButton", false) end
+  if s.__secure then MOCK.secureAction(s, button) end
+  if s.__scripts.OnClick then s.__scripts.OnClick(s, button, false) end
+  if s.__scripts.PostClick then s.__scripts.PostClick(s, button, false) end
 end)
 method("CheckButton", "SetChecked", function(s, v) s.__checked = v and true or false end)
 method("CheckButton", "GetChecked", function(s) return s.__checked end)
@@ -217,6 +234,7 @@ method("GameTooltip", "NumLines", function(s) return #(s.__lines or {}) end)
 
 local TEMPLATES = {
   UIPanelButtonTemplate = true, UIPanelCloseButton = true, UICheckButtonTemplate = true,
+  SecureActionButtonTemplate = true,
   InputBoxTemplate = true, BackdropTemplate = true, CooldownFrameTemplate = true,
 }
 function CreateFrame(kind, name, parent, template)
@@ -229,6 +247,7 @@ function CreateFrame(kind, name, parent, template)
   assert(known[kind], "mock: unknown frame type " .. tostring(kind))
   local o = newObject(kind, name, parent)
   o.__template = template
+  if template and template:find("SecureActionButtonTemplate", 1, true) then o.__secure = true end
   if kind == "Button" and template == "UIPanelButtonTemplate" then ButtonFont(o) end
   return o
 end
@@ -335,6 +354,29 @@ function MOCK.plate(i, u)
   MOCK.units["nameplate" .. i] = u
   MOCK.fire(u and "NAME_PLATE_UNIT_ADDED" or "NAME_PLATE_UNIT_REMOVED", "nameplate" .. i)
   MOCK.flush()
+end
+
+-- What a SecureActionButtonTemplate click does with type "target" / "macro" (/targetexact <name>).
+function MOCK.secureAction(s, button)
+  local a = s.__attrs or {}
+  local kind = a["type" .. (button == "RightButton" and "2" or "1")] or a.type
+  local target
+  if kind == "target" then
+    target = MOCK.units[a.unit]
+  elseif kind == "macro" then
+    local name = (a.macrotext or ""):match("^/targetexact (.+)$")
+    for token, u in pairs(MOCK.units) do
+      if token ~= "target" and name and (u.name .. (u.surname and (" " .. u.surname) or "")) == name
+          and token:find("^nameplate") then
+        target = u
+      end
+    end
+  else
+    return
+  end
+  MOCK.secureClicks = (MOCK.secureClicks or 0) + 1
+  MOCK.units.target = target
+  MOCK.fire("PLAYER_TARGET_CHANGED")
 end
 
 function MOCK.setTarget(u)

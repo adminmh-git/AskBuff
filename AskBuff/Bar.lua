@@ -4,8 +4,11 @@
 --   Click a buff icon -> whisper them for that buff
 --   Click the name    -> whisper them for what you are missing (a Paladin: the first blessing)
 --   Shift-click       -> ask again although you just did
--- Buffs you already have are dimmed, with a check and the time left. The framed icons are what a
--- click on the name asks for. Your target's row is highlighted and always on top.
+-- A click also targets that player (setting "Clicking also targets the player"), so you can buff
+-- them back.
+-- Buffs you already have are dimmed, with a check and the time left; the small number is the rank
+-- you would get. The framed icons are what a click on the name asks for. The players who give you
+-- the highest rank stand on top; your target's row is highlighted.
 local ADDON, ns = ...
 
 -- ================================================================ nearby players
@@ -106,10 +109,12 @@ local BACKDROP = {
 -- What the bar shows in move mode when nobody is around (made-up players).
 local SAMPLE = {
   { info = { sample = true, name = "Bren Harrow", first = "Bren", class = "PALADIN", level = 60 },
-    list = { { key = "wisdom", state = "missing" }, { key = "might", state = "active", left = 1800 },
-             { key = "kings", state = "missing" } } },
+    list = { { key = "wisdom", state = "missing", rank = 6, ranks = 6, known = 6 },
+             { key = "might", state = "active", left = 1800, rank = 7, ranks = 7, known = 7 },
+             { key = "kings", state = "missing", rank = 1, ranks = 1, known = 1 } } },
   { info = { sample = true, name = "Aldric Stone", first = "Aldric", class = "PRIEST", level = 60 },
-    list = { { key = "fort", state = "missing" }, { key = "spirit", state = "missing" } } },
+    list = { { key = "fort", state = "missing", rank = 6, ranks = 6, known = 6 },
+             { key = "spirit", state = "missing", rank = 4, ranks = 4, known = 4 } } },
 }
 
 function ns.FormatLeft(left)
@@ -122,6 +127,92 @@ local FormatLeft = ns.FormatLeft
 
 local function HideTooltip() GameTooltip:Hide() end
 local function Shift() return IsShiftKeyDown() and true or false end
+local function Locked() return (InCombatLockdown and InCombatLockdown()) and true or false end
+
+-- ---------------------------------------------------------------- targeting on click
+-- Targeting is a protected action: only a secure button can do it, and only on your click. One
+-- invisible secure button moves over the row or icon under the mouse. Your click targets the
+-- player (by unit while they are in sight, else "/targetexact <name>") and then runs the row's or
+-- icon's own action. The button hangs off UIParent, not the bar: a secure child would make the bar
+-- protected, and then it could not be hidden in combat. It lets go when combat starts (the bar
+-- does that at PLAYER_REGEN_DISABLED, the last moment it may); in combat a click only whispers.
+-- Same pattern as CraftersJournal's row mark button, which works on WoW Forever.
+local hover
+
+local function ReleaseHover()
+  if not hover or Locked() then return end
+  if hover.owner and hover.owner.UnlockHighlight then hover.owner:UnlockHighlight() end
+  hover.owner = nil
+  hover:ClearAllPoints()
+  hover:Hide()
+end
+Bar.ReleaseHover = ReleaseHover
+
+local function OwnerInfo(owner)
+  local data = owner.data or (owner.row and owner.row.data)
+  return data and data.info
+end
+
+local function SetTargetAttributes(info)
+  if info.unit and ns.UnitFullName(info.unit) == info.name then
+    hover:SetAttribute("type", "target")
+    hover:SetAttribute("unit", info.unit)
+    hover:SetAttribute("macrotext", nil)
+  else
+    hover:SetAttribute("type", "macro")
+    hover:SetAttribute("unit", nil)
+    hover:SetAttribute("macrotext", "/targetexact " .. info.name)
+  end
+end
+
+-- owner = a row (covered up to `width`, the name part) or an icon (covered whole).
+local function Hover(owner, width)
+  if Locked() or ns.inCombat or not ns.db.targetOnClick then return end
+  local info = OwnerInfo(owner)
+  if not info or info.sample then return end
+  if not hover then
+    hover = CreateFrame("Button", "AskBuffTargetButton", UIParent, "SecureActionButtonTemplate")
+    -- down and up, as the game's "cast on key down" option wants; the own action runs on up
+    hover:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp")
+    hover:HookScript("PostClick", function(self, button, down)
+      if down or not self.owner then return end
+      ns.Safe("bar click", self.owner.action, self.owner, button)
+    end)
+    hover:SetScript("OnEnter", function(self)
+      if self.owner and self.owner.tooltip then ns.Safe("bar tooltip", self.owner.tooltip, self.owner) end
+    end)
+    hover:SetScript("OnLeave", function()
+      GameTooltip:Hide()
+      ReleaseHover()
+    end)
+  end
+  if hover.owner and hover.owner ~= owner and hover.owner.UnlockHighlight then hover.owner:UnlockHighlight() end
+  hover.owner = owner
+  hover:SetFrameStrata(owner:GetFrameStrata())
+  hover:SetFrameLevel(owner:GetFrameLevel() + 5)
+  hover:ClearAllPoints()
+  hover:SetPoint("TOPLEFT", owner, "TOPLEFT", 0, 0)
+  if width then
+    hover:SetPoint("BOTTOMRIGHT", owner, "BOTTOMLEFT", width, 0)
+  else
+    hover:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", 0, 0)
+  end
+  SetTargetAttributes(info)
+  hover:Show()
+  if owner.LockHighlight then owner:LockHighlight() end
+end
+
+-- After a refresh the row under the button may show someone else now: follow it.
+local function RetargetHover()
+  if not hover or not hover.owner or Locked() then return end
+  local owner = hover.owner
+  local info = owner:IsVisible() and OwnerInfo(owner)
+  if info and not info.sample and ns.db.targetOnClick then
+    SetTargetAttributes(info)
+  else
+    ReleaseHover()
+  end
+end
 
 -- ---------------------------------------------------------------- widgets
 
@@ -146,9 +237,16 @@ local function NewIcon(row)
   b.check:SetTexture(CHECK)
   b.time = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
   b.time:SetPoint("BOTTOM", 0, 1)
+  b.rankText = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+  b.rankText:SetPoint("TOPLEFT", 1, -1)
   b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-  b:SetScript("OnClick", function(self, button) ns.Safe("bar click", Bar.ClickIcon, Bar, self, button) end)
-  b:SetScript("OnEnter", function(self) ns.Safe("bar tooltip", Bar.IconTooltip, Bar, self) end)
+  b.action = function(self, button) Bar:ClickIcon(self, button) end
+  b.tooltip = function(self) Bar:IconTooltip(self) end
+  b:SetScript("OnClick", function(self, button) ns.Safe("bar click", self.action, self, button) end)
+  b:SetScript("OnEnter", function(self)
+    ns.Safe("bar tooltip", self.tooltip, self)
+    ns.Safe("target button", Hover, self)
+  end)
   b:SetScript("OnLeave", HideTooltip)
   return b
 end
@@ -174,8 +272,13 @@ local function NewRow(f)
   r.sub:SetJustifyH("LEFT")
   Skin.Apply("Hint", r.sub)
   r.icons = {}
-  r:SetScript("OnClick", function(self) ns.Safe("bar click", Bar.ClickRow, Bar, self) end)
-  r:SetScript("OnEnter", function(self) ns.Safe("bar tooltip", Bar.RowTooltip, Bar, self) end)
+  r.action = function(self) Bar:ClickRow(self) end
+  r.tooltip = function(self) Bar:RowTooltip(self) end
+  r:SetScript("OnClick", function(self, button) ns.Safe("bar click", self.action, self, button) end)
+  r:SetScript("OnEnter", function(self)
+    ns.Safe("bar tooltip", self.tooltip, self)
+    ns.Safe("target button", Hover, self, self.nameWidth)
+  end)
   r:SetScript("OnLeave", HideTooltip)
   return r
 end
@@ -283,21 +386,34 @@ end
 
 function Bar:Hide()
   self.data = nil
+  ReleaseHover()
   if self.frame then self.frame:Hide() end
   self:StopTicker()
 end
 
 local function InCombat()
-  return (InCombatLockdown and InCombatLockdown()) and true or false
+  return ns.inCombat or Locked()
 end
 
--- The rows: { info = player, list = buffs (see ns.BuffsFor) }, at most db.maxRows.
+-- How good a player's buff is for you: the rank you would get of the buff a click on their name
+-- asks for (or of the first buff shown, when you have everything), as a share of that buff's ranks.
+local function Score(list)
+  local keys = ns.PickKeys(list)
+  local key = keys[1] or (list[1] and list[1].key)
+  for _, e in ipairs(list) do
+    if e.key == key then return (e.rank or 0) / math.max(e.ranks or 1, 1) end
+  end
+  return 0
+end
+
+-- The rows: { info = player, list = buffs (see ns.BuffsFor) }, at most db.maxRows. Highest rank
+-- first, then higher level, then target, group, the rest (last seen first).
 function Bar:Collect()
   local db = ns.db
   ns.Nearby:Scan()
   local auras = ns.ScanPlayer() or {}
   local rows = {}
-  for _, e in ipairs(ns.Nearby:Sorted()) do
+  for i, e in ipairs(ns.Nearby:Sorted()) do
     local list, missing = ns.BuffsFor(e, auras)
     if not db.showActive then
       local keep = {}
@@ -305,10 +421,16 @@ function Bar:Collect()
       list = keep
     end
     if #list > 0 and (not db.onlyMissing or missing > 0) then
-      rows[#rows + 1] = { info = e, list = list }
-      if #rows >= (db.maxRows or 6) then break end
+      rows[#rows + 1] = { info = e, list = list, score = Score(list), order = i }
     end
   end
+  table.sort(rows, function(a, b)
+    if a.score ~= b.score then return a.score > b.score end
+    local la, lb = a.info.level or 0, b.info.level or 0
+    if la ~= lb then return la > lb end
+    return a.order < b.order
+  end)
+  for i = #rows, (db.maxRows or 6) + 1, -1 do rows[i] = nil end
   return rows
 end
 
@@ -320,6 +442,7 @@ function Bar:Refresh()
     rows = self:Collect()
     if #rows == 0 then rows = SAMPLE end
   else
+    if InCombat() then ReleaseHover() end
     if not db.showBar or (db.hideInCombat and InCombat()) then return self:Hide() end
     rows = self:Collect()
     if #rows == 0 and db.hideEmpty then return self:Hide() end
@@ -370,6 +493,7 @@ function Bar:Layout(rows)
   nameW = math.min(nameW, NAME_MAX)
 
   local iconX = 2 + PORTRAIT + 5 + nameW + 4
+  for i = 1, #rows do self.rows[i].nameWidth = iconX - 2 end
   local widest = 0
   for i, data in ipairs(rows) do
     local r, info = self.rows[i], data.info
@@ -402,6 +526,7 @@ function Bar:Layout(rows)
       b.icon:SetAlpha(active and 0.5 or 1)
       b.check:SetShown(active)
       b.time:SetText(e.left and FormatLeft(e.left) or "")
+      b.rankText:SetText((e.ranks or 1) > 1 and (e.rank or "") or "")
       b.ring:SetShown(framed[e.key] == true)
       local t = not info.sample and ns.asked[info.name:lower() .. ":" .. e.key]
       if t and ns.CooldownLeft(info.name, e.key) > 0 then
@@ -427,6 +552,7 @@ function Bar:Layout(rows)
   f:SetWidth(math.max(PAD * 2 + widest, titleW, emptyW))
   local body = #rows > 0 and (#rows * (ROW_H + ROW_GAP) - ROW_GAP) or 16
   f:SetHeight(PAD * 2 + TITLE_H + body)
+  RetargetHover()
 end
 
 -- ---------------------------------------------------------------- clicks
@@ -470,10 +596,16 @@ function Bar:RowTooltip(r)
     local where = WHERE[info.source] or ("Seen " .. FormatLeft(ns.Now() - (info.seen or ns.Now())) .. " ago")
     GameTooltip:AddLine(where, 0.6, 0.6, 0.6)
     local keys = ns.PickKeys(data.list)
+    for _, e in ipairs(data.list) do
+      if e.key == keys[1] and (e.ranks or 1) > 1 then
+        GameTooltip:AddLine(("%s: rank %d of %d for you"):format(ns.BuffName(e.key), e.rank, e.ranks), 1, 0.82, 0)
+      end
+    end
     GameTooltip:AddLine(" ")
     if #keys > 0 then
       GameTooltip:AddLine("Click: " .. ns.Fill(ns.db.askText, keys, info.first), 1, 1, 1, true)
       GameTooltip:AddLine(GREY .. "Shift-click:|r ask again", 1, 1, 1)
+      if ns.db.targetOnClick then GameTooltip:AddLine(GREY .. "A click also targets " .. info.first .. ".|r", 1, 1, 1) end
     else
       GameTooltip:AddLine("You have everything " .. info.first .. " can give you.", 0.5, 1, 0.5, true)
     end
@@ -494,6 +626,13 @@ function Bar:IconTooltip(b)
     GameTooltip:AddLine("Runs out soon (" .. FormatLeft(e.left) .. " left).", 1, 0.75, 0.3)
   else
     GameTooltip:AddLine("You don't have it.", 1, 0.5, 0.5)
+  end
+  if (e.ranks or 1) > 1 and e.rank then
+    local line = ("Rank %d of %d for you"):format(e.rank, e.ranks)
+    if e.known and e.known > e.rank and buff.ranks then
+      line = line .. (" (%s knows rank %d: you need level %d)"):format(info.first, e.known, buff.ranks[e.known] - 10)
+    end
+    GameTooltip:AddLine(line, 1, 0.82, 0, true)
   end
   if buff.talent then
     GameTooltip:AddLine("A talent: not every " .. ns.ClassName(buff.class) .. " has it.", 0.6, 0.6, 0.6, true)
