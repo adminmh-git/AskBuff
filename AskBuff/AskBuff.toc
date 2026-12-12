@@ -16,7 +16,6 @@ Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Data.lua
 Core.lua
 Skin.lua
-Nearby.lua
 Bar.lua
 Options.lua
 Menu.lua
