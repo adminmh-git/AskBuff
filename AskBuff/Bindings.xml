@@ -1,0 +1,4 @@
+<Bindings>
+	<Binding name="ASKBUFF_ASK" header="ASKBUFF" category="ADDONS">AskBuff_AskTarget()</Binding>
+	<Binding name="ASKBUFF_OPTIONS" category="ADDONS">AskBuff_ToggleOptions()</Binding>
+</Bindings>
