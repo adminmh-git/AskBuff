@@ -333,7 +333,7 @@ local function BuildGeneral(page)
   Check(page, "Show the bar", 8, Row(), "showBar",
     "A small movable window with the players around you who can buff you, and their buffs.")
   Check(page, "List players nearby, not only my target", 32, Row(), "scanNearby",
-    "Your group, the player under the mouse and every friendly player nameplate on screen.")
+    "Group members in range and every friendly player nameplate on screen.")
   Check(page, "Only players I'm missing a buff from", 32, Row(), "onlyMissing")
   Check(page, "Show buffs I already have (dimmed)", 32, Row(), "showActive")
   Check(page, "Hide the bar while nobody can buff me", 32, Row(), "hideEmpty")
@@ -364,8 +364,8 @@ local function BuildGeneral(page)
     "Clicking again before that does nothing (Shift-click asks anyway).")
   Stepper(box, "A buff counts as missing below", 0, BRow(), "refreshMinutes", 0, 30, 1, Minutes,
     "So you can ask for a fresh buff before the old one runs out.")
-  Stepper(box, "Players out of sight stay for", 0, BRow(), "forgetMinutes", 1, 15, 1, Minutes,
-    "A player whose nameplate is gone stays on the bar this long (a whisper still reaches them).")
+  Stepper(box, "Keep players out of sight for", 0, BRow(), "forgetMinutes", 0, 15, 1, Minutes,
+    "Off: only players you can see right now. Otherwise someone whose nameplate is gone stays on the bar this long, faded (a whisper still reaches them).")
   Stepper(box, "Players on the bar at most", 0, BRow(), "maxRows", 1, 15, 1, tostring)
   Stepper(box, "Bar size", 0, BRow(), "scale", 0.6, 2, 0.1, Percent)
 
@@ -394,7 +394,7 @@ local function BuildGeneral(page)
     move:SetText(ns.Bar.moving and "Done" or "Move bar")
     local on = ns.Nearby.FriendlyPlatesOn()
     plates:SetText(on == false and ns.db.scanNearby
-      and "|cffff9933Friendly player nameplates are off,|r so the bar only finds your target, group and the player under the mouse."
+      and "|cffff9933Friendly player nameplates are off,|r so the bar only finds your target and group members in range."
       or "")
   end)
 end

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 (2026-12-12)
+
+- The bar shows only players in sight: your target, group members in range (about 40 yards) and
+  friendly player nameplates. Anyone who goes out of sight leaves the bar at once.
+- "Keep players out of sight for" is now off by default. Updating from 1.1/1.2 switches it off too.
+  Set it to a few minutes to get the old behaviour back.
+- Players under the mouse are no longer picked up. They made rows come and go.
+
+**Update:** `/reload` is enough.
+
 ## 1.2.0 (2026-12-12)
 
 - The bar is sorted by the rank you would get. The players who give you the highest rank stand on

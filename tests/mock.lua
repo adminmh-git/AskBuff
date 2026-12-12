@@ -339,6 +339,14 @@ function UnitName(unit)
   return u.name, u.surname
 end
 function UnitLevel(unit) local u = U(unit); return u and u.level or 0 end
+-- u.far = out of range and out of sight; u.rangeSecret = UnitInRange answers with a secret value
+function UnitInRange(unit)
+  local u = U(unit)
+  if not u then return false, false end
+  if u.rangeSecret then return MOCK.SECRET, true end
+  return not u.far, true
+end
+function UnitIsVisible(unit) local u = U(unit); return u ~= nil and not u.far end
 
 function IsInGroup() return MOCK.group == true or MOCK.raid == true end
 function IsInRaid() return MOCK.raid == true end

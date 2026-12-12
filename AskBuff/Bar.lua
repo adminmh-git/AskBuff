@@ -13,14 +13,15 @@ local ADDON, ns = ...
 
 -- ================================================================ nearby players
 -- Who is around: the players who could buff you.
--- Sources (each pass): your target, your group, the mouseover unit and the friendly player
--- nameplates (shown when the game's "friendly players" nameplates are on). A player who drops out
--- of sight stays on the list for "forget after" minutes: a whisper reaches them anyway.
+-- Only players in sight (each pass): your target, group members in range, and the friendly player
+-- nameplates (shown when the game's "friendly players" nameplates are on, so their range is the
+-- nameplate range). Whoever drops out of sight leaves the bar at once, unless the setting "Keep
+-- players out of sight for" asks to keep them a few minutes (faded; a whisper reaches them anyway).
 local Nearby = { list = {} } -- lower-case name -> { name, first, class, level, seen, unit, source }
 ns.Nearby = Nearby
 
 -- Lower = listed first.
-local RANK = { target = 1, group = 2, mouseover = 3, nameplate = 4 }
+local RANK = { target = 1, group = 2, nameplate = 3 }
 Nearby.RANK = RANK
 
 local function Touch(unit, source, now)
@@ -38,6 +39,18 @@ local function Touch(unit, source, now)
   if not e.unit or RANK[source] < RANK[e.source] then e.unit, e.source = unit, source end
 end
 
+-- A group member counts while in range (about 40 yards). WoW Forever may hide UnitInRange's answer
+-- (a secret value); then "visible" (about 100 yards) decides.
+local function GroupMemberNear(unit)
+  local near = ns.Read("boolean", UnitInRange, unit)
+  if near == nil then near = ns.Read("boolean", UnitIsVisible, unit) end
+  return near ~= false
+end
+
+local function TouchGroup(unit, now)
+  if ns.Read("boolean", UnitExists, unit) and GroupMemberNear(unit) then Touch(unit, "group", now) end
+end
+
 local function InGroup(kind)
   local fn = kind == "raid" and IsInRaid or IsInGroup
   return fn and ns.Read("boolean", fn) or false
@@ -50,16 +63,15 @@ function Nearby:Scan()
   local wide = ns.db.scanNearby
   if wide then
     if InGroup("raid") then
-      for i = 1, 40 do Touch("raid" .. i, "group", now) end
+      for i = 1, 40 do TouchGroup("raid" .. i, now) end
     elseif InGroup("party") then
-      for i = 1, 4 do Touch("party" .. i, "group", now) end
+      for i = 1, 4 do TouchGroup("party" .. i, now) end
     end
-    Touch("mouseover", "mouseover", now)
     for i = 1, 40 do Touch("nameplate" .. i, "nameplate", now) end
   end
-  local forget = (ns.db.forgetMinutes or 2) * 60
+  local forget = (ns.db.forgetMinutes or 0) * 60
   for key, e in pairs(self.list) do
-    if not e.unit and (not wide or now - e.seen > forget) then self.list[key] = nil end
+    if not e.unit and (not wide or forget <= 0 or now - e.seen > forget) then self.list[key] = nil end
   end
 end
 
@@ -464,7 +476,7 @@ local function SetPortrait(tex, info)
   tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 end
 
-local SOURCE_TEXT = { target = "target", group = "group", mouseover = "nearby", nameplate = "nearby" }
+local SOURCE_TEXT = { target = "target", group = "group", nameplate = "nearby" }
 
 local function SubText(info)
   local lvl = (info.level and info.level > 0) and tostring(info.level) or "??"
@@ -582,7 +594,7 @@ end
 
 -- ---------------------------------------------------------------- tooltips
 
-local WHERE = { target = "Your target", group = "In your group", mouseover = "Nearby", nameplate = "Nearby" }
+local WHERE = { target = "Your target", group = "In your group", nameplate = "Nearby" }
 
 function Bar:RowTooltip(r)
   local data = r.data

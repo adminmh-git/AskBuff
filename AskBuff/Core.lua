@@ -26,7 +26,7 @@ ns.DEFAULTS = {
   locked = false,        -- bar cannot be dragged
   cooldown = 60,         -- seconds before the same player can be asked for the same buff again
   refreshMinutes = 3,    -- a buff with less time left counts as missing
-  forgetMinutes = 2,     -- a player out of sight stays on the bar this long
+  forgetMinutes = 0,     -- a player out of sight stays on the bar this long (0 = only who is in sight)
   maxRows = 6,           -- players on the bar at most
   scale = 1,
   minimap = {},
@@ -621,6 +621,9 @@ local function Init()
     if AskBuffDB[k] == nil then AskBuffDB[k] = Copy(v) end
   end
   ns.db = AskBuffDB
+  -- 1.3.0: the bar shows only who is in sight; 1.1/1.2 saved a 2 minute memory as the default.
+  if (AskBuffDB.version or 1) < 2 then AskBuffDB.forgetMinutes = 0 end
+  AskBuffDB.version = 2
   local ok, _, class = pcall(UnitClass, "player")
   ns.myClass = ok and Plain(class, "string") or "WARRIOR"
   AskBuffCharDB = ns.FixChar(type(AskBuffCharDB) == "table" and AskBuffCharDB or {})
@@ -639,9 +642,10 @@ ev:SetScript("OnEvent", function(self, event, unit)
     end
     for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "UNIT_LEVEL", "UNIT_CONNECTION",
-        "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "GROUP_ROSTER_UPDATE", "UPDATE_MOUSEOVER_UNIT" }) do
+        "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "GROUP_ROSTER_UPDATE" }) do
       self:RegisterEvent(e)
     end
+    pcall(self.RegisterEvent, self, "UNIT_IN_RANGE_UPDATE") -- a group member walks in or out of range
     if ns.MinimapButton then ns.Safe("minimap setup", ns.MinimapButton.Setup, ns.MinimapButton) end
     ns.Changed()
   elseif event == "UNIT_AURA" then
@@ -649,7 +653,7 @@ ev:SetScript("OnEvent", function(self, event, unit)
     ns.Safe("aura scan", ns.AurasChanged)
     ns.Changed()
   elseif event == "UNIT_LEVEL" or event == "UNIT_CONNECTION" or event == "NAME_PLATE_UNIT_ADDED"
-      or event == "NAME_PLATE_UNIT_REMOVED" or event == "GROUP_ROSTER_UPDATE" or event == "UPDATE_MOUSEOVER_UNIT" then
+      or event == "NAME_PLATE_UNIT_REMOVED" or event == "GROUP_ROSTER_UPDATE" or event == "UNIT_IN_RANGE_UPDATE" then
     ns.ChangedSoon()
   elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
     -- PLAYER_REGEN_DISABLED comes just before the combat lockdown: the last moment the bar can

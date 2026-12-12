@@ -51,7 +51,8 @@ MOCK.login()
 
 -- ------------------------------------------------ settings after login
 check(AskBuffDB and AskBuffDB.askText == ns.DEFAULTS.askText, "account settings created")
-check(AskBuffDB.scanNearby == true and AskBuffDB.maxRows == 6 and AskBuffDB.forgetMinutes == 2, "bar defaults")
+check(AskBuffDB.scanNearby == true and AskBuffDB.maxRows == 6 and AskBuffDB.forgetMinutes == 0, "bar defaults")
+check(AskBuffDB.version == 2, "settings version")
 check(AskBuffCharDB and AskBuffCharDB.order.PALADIN[1] == "wisdom", "a Mage wants Wisdom first")
 check(AskBuffCharDB.enabled.wisdom == true and AskBuffCharDB.enabled.might == false, "Mage: Wisdom on, Might off")
 check(AskBuffCharDB.enabled.salvation == false and AskBuffCharDB.enabled.thorns == false, "opt-in buffs off")
@@ -157,11 +158,16 @@ check(row and iconOf(row, "wisdom") and iconOf(row, "wisdom").entry.state == "lo
 MOCK.auras = {}
 ns.Changed()
 MOCK.setTarget(nil)
-check(shown() and names() == "Bren", "Bren stays a while after the target is gone")
+check(not shown(), "Bren leaves the bar as soon as he is out of sight")
+AskBuffDB.forgetMinutes = 2
+MOCK.setTarget(PALA)
+MOCK.setTarget(nil)
+check(shown() and names() == "Bren", "keep-out-of-sight on: Bren stays a while")
 check(rowOf("Bren").portrait.__portrait == nil and rowOf("Bren").portrait.__texture == ns.CLASS_ICON.PALADIN, "class icon when out of sight")
 MOCK.now = MOCK.now + 7200
 ns.Changed()
 check(not shown(), "forgotten after 2 minutes")
+AskBuffDB.forgetMinutes = 0
 
 MOCK.plate(1, PRIEST)
 MOCK.plate(2, MAGE)
@@ -191,14 +197,20 @@ check(sentCount() == n + 2 and s.msg == "Thanks for the Power Word: Fortitude an
   "one thank-you for both: " .. tostring(s and s.msg))
 check(names() == "Cora", "Aldric's row gone once buffed")
 
--- a nameplate goes away: the player stays a while, faded
+-- a nameplate goes away: the player leaves the bar (or stays a while, faded, if kept)
 MOCK.plate(4, nil)
-check(names() == "Cora" and rowOf("Cora").portrait.__alpha == 0.6, "Cora stays, faded")
+check(not shown(), "Cora gone with her nameplate")
+MOCK.plate(4, PALA2)
+AskBuffDB.forgetMinutes = 2
+MOCK.plate(4, nil)
+check(names() == "Cora" and rowOf("Cora").portrait.__alpha == 0.6, "kept: Cora stays, faded")
 MOCK.now = MOCK.now + 30
 ns.Changed()
 check(has(rowOf("Cora").sub:GetText(), "30s ago"), "shows when last seen")
 iconOf(rowOf("Cora"), "wisdom"):Click("LeftButton")
 check(MOCK.lastSent().target == "Cora Finch", "whisper reaches a player out of sight")
+AskBuffDB.forgetMinutes = 0
+MOCK.plate(4, PALA2)
 
 -- ------------------------------------------------ group, order, limits
 MOCK.group = true
@@ -207,6 +219,13 @@ MOCK.fire("GROUP_ROSTER_UPDATE")
 MOCK.flush()
 check(names() == "Fenn,Cora", "group member before nearby players: " .. names())
 check(has(rowOf("Fenn").sub:GetText(), "group"), "group label")
+DRUID.far = true
+ns.Changed()
+check(names() == "Cora", "group member out of range: not listed")
+DRUID.far, DRUID.rangeSecret = nil, true
+ns.Changed()
+check(names() == "Fenn,Cora", "secret range answer: visible decides")
+DRUID.rangeSecret = nil
 MOCK.setTarget(PALA)
 -- Fenn's Mark: rank 5 of 7 for a level 40; Bren's and Cora's Wisdom: rank 4 of 6 (Bren higher level)
 check(names() == "Fenn,Bren,Cora", "highest rank first, then level: " .. names())
@@ -225,6 +244,7 @@ MOCK.units.party1 = nil
 MOCK.plate(1, nil)
 MOCK.plate(2, nil)
 MOCK.plate(3, nil)
+MOCK.plate(4, nil)
 SlashCmdList.ASKBUFF("clear")
 check(names() == "Bren", "/askbuff clear forgets everyone but who is in sight")
 
@@ -278,11 +298,15 @@ check(MOCK.units.target == PALA and sentCount() == n + 1 and has(MOCK.lastSent()
   "icon click targets and asks for Kings")
 
 MOCK.units.target = nil
+AskBuffDB.forgetMinutes = 2
 MOCK.plate(6, nil)
 br = rowOf("Bren")
 br.__scripts.OnEnter(br)
 check(tb:GetAttribute("type") == "macro" and tb:GetAttribute("macrotext") == "/targetexact Bren Harrow",
   "out of sight: /targetexact with the full name")
+AskBuffDB.forgetMinutes = 0
+MOCK.plate(6, PALA)
+br = rowOf("Bren")
 
 tb.__scripts.OnLeave(tb)
 check(not tb:IsShown() and tb.owner == nil, "released when the mouse leaves")
@@ -308,6 +332,7 @@ check(true, "refresh in combat does not touch the secure button")
 MOCK.combat = false
 MOCK.fire("PLAYER_REGEN_ENABLED")
 AskBuffDB.hideInCombat = true
+MOCK.plate(6, nil)
 SlashCmdList.ASKBUFF("clear")
 
 -- ------------------------------------------------ Mage target, level gate
@@ -432,7 +457,7 @@ check(#plusButtons == 5, "five steppers")
 plusButtons[1]:Click()
 check(AskBuffDB.cooldown == 70, "cooldown stepper +10 s")
 plusButtons[3]:Click()
-check(AskBuffDB.forgetMinutes == 3, "forget stepper +1 min")
+check(AskBuffDB.forgetMinutes == 1, "keep-out-of-sight stepper: off -> 1 min")
 plusButtons[5]:Click()
 check(math.abs(AskBuffDB.scale - 1.1) < 1e-9 and math.abs(AskBuffBar.__scale - 1.1) < 1e-9, "bar size stepper scales the bar")
 
@@ -476,7 +501,7 @@ AskBuffDB.hideEmpty = true
 ns.Changed()
 
 ns.ResetSettings()
-check(AskBuffDB.askText == ns.DEFAULTS.askText and AskBuffDB.cooldown == 60 and AskBuffDB.forgetMinutes == 2, "reset restores texts and numbers")
+check(AskBuffDB.askText == ns.DEFAULTS.askText and AskBuffDB.cooldown == 60 and AskBuffDB.forgetMinutes == 0, "reset restores texts and numbers")
 check(AskBuffCharDB.enabled.might == true, "reset keeps the buff choices")
 check(MOCK.icons.AskBuff ~= nil and AskBuffDB.minimap ~= nil, "reset keeps the minimap entry")
 

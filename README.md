@@ -9,13 +9,13 @@ polite request.
 
 - **The bar.** A movable window with one row per player who can buff you: portrait, name,
   level, and their buffs.
-  - Players come from your target, your group, the player under the mouse and every friendly
-    player nameplate on screen.
+  - Only players in sight: your target, group members in range, and every friendly player
+    nameplate on screen (the game's nameplate range).
   - Sorted by the rank you would get: the players who give you the highest rank stand on top, then
     higher level. Your target's row is highlighted. The small number on an icon is that rank. It
     depends on their level and on yours: you can receive a rank from its level - 10 on.
-  - A player who goes out of sight stays on the bar for 2 minutes, faded. A whisper still reaches
-    them.
+  - A player who goes out of sight leaves the bar at once. The option "Keep players out of sight
+    for" can keep them a few minutes, faded.
   - Click a buff icon: whisper them for that buff.
   - Click the name: ask for everything you are missing from them, in one whisper. A Paladin is
     asked for the first blessing only, because a Paladin keeps only one of their blessings on you.
@@ -49,7 +49,7 @@ polite request.
     - players nearby or only your target
     - only players you are missing a buff from
     - hide the bar while nobody can buff you
-    - how long players out of sight stay (2 min)
+    - keep players out of sight for a while (off)
     - players on the bar at most (6)
     - clicking also targets the player
     - hide in combat
@@ -78,8 +78,8 @@ polite request.
 ## Notes
 
 - Players nearby are found through friendly player nameplates. If those are switched off in the
-  game, the bar only finds your target, your group and the player under the mouse. The Options page
-  warns you when that is the case.
+  game, the bar only finds your target and group members in range. The Options page warns you when
+  that is the case.
 - WoW: Forever hides your buffs from addons in combat. That is why the bar hides in combat by
   default.
 - Whispers can't be sent during a chat lockdown (some combat and instance situations). The addon
