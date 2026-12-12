@@ -1,20 +1,26 @@
 # Ask Buff
 
-A WoW: Forever addon for asking other players for buffs. Target a Paladin, Priest, Mage or Druid,
-and a small bar shows the buffs they could give you that you don't have yet. Click one, and the
-addon whispers them a polite request.
+A WoW: Forever addon for asking other players for buffs. A small movable bar (in the spirit of
+RestedXP's Active Targets) lists the Paladins, Priests, Mages and Druids around you, each with the
+buffs they could give you that you don't have yet. Click a buff, and the addon whispers them a
+polite request.
 
 ## What it does
 
-- **Request bar.** Appears while you target a friendly player who can buff you, with one icon per
-  buff on your list.
-  - Click: whisper them for that buff.
+- **The bar.** A movable window with one row per player who can buff you: portrait, name,
+  level, and their buffs.
+  - Players come from your target, your group, the player under the mouse and every friendly
+    player nameplate on screen.
+  - Your target's row is highlighted and always on top. Then your group, then everyone else.
+  - A player who goes out of sight stays on the bar for 2 minutes, faded. A whisper still reaches
+    them.
+  - Click a buff icon: whisper them for that buff.
+  - Click the name: ask for everything you are missing from them, in one whisper. A Paladin is
+    asked for the first blessing only, because a Paladin keeps only one of their blessings on you.
   - Shift-click: ask again during the cooldown.
-  - Right-click: open the settings for that class.
-  - Buffs you already have are dimmed, with a check mark and the time left.
-  - A frame marks the buff the key binding would ask for.
-  - "All" asks for every missing buff in one whisper (not for Paladins: a Paladin keeps only one of
-    their blessings on you).
+  - Buffs you already have are dimmed, with a check mark and the time left. Framed icons show what a
+    click on the name asks for.
+  - The bar hides when nobody around can buff you, and in combat.
 - **Class detection.**
   - Paladin: Wisdom, Might, Kings, Salvation.
   - Priest: Fortitude, Divine Spirit, Shadow Protection.
@@ -22,8 +28,8 @@ addon whispers them a polite request.
   - Druid: Mark of the Wild, Thorns.
   - Optional: Warlock (Unending Breath) and Shaman (Water Breathing, Water Walking).
   - Buffs are left out if the target is too low to know them, or if you can cast them yourself.
-- **Right-click menu.** "Ask for a buff" on a player's portrait (target, party, raid, focus) lists
-  every buff that player could give you.
+- **Right-click menu (extra).** "Ask for a buff" on a player's portrait (target, party, raid,
+  focus) lists every buff that player could give you.
 - **Key binding and macro.** *Ask target for a buff* (Keybindings > AddOns > Ask Buff), or `/buffme`.
   A Paladin is asked for the first blessing you are missing. Everyone else is asked for all of
   them in one whisper.
@@ -36,7 +42,11 @@ addon whispers them a polite request.
     example.
   - Options:
     - bar on/off
-    - only when a buff is missing
+    - players nearby or only your target
+    - only players you are missing a buff from
+    - hide the bar while nobody can buff you
+    - how long players out of sight stay (2 min)
+    - players on the bar at most (6)
     - hide in combat
     - skip your own buffs
     - level check
@@ -56,11 +66,15 @@ addon whispers them a polite request.
 | `/buffme` | ask your target (same as the key binding) |
 | `/askbuff bar` | request bar on / off |
 | `/askbuff move` | show the bar to drag it |
+| `/askbuff clear` | forget the players on the bar |
 | `/askbuff minimap` | minimap button on / off |
 | `/askbuff reset` | texts and options back to default (buff choices stay) |
 
 ## Notes
 
+- Players nearby are found through friendly player nameplates. If those are switched off in the
+  game, the bar only finds your target, your group and the player under the mouse. The Options page
+  warns you when that is the case.
 - WoW: Forever hides your buffs from addons in combat. That is why the bar hides in combat by
   default.
 - Whispers can't be sent during a chat lockdown (some combat and instance situations). The addon

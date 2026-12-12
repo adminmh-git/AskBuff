@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.0 (2026-12-12)
+
+The bar is now a movable list of everyone around you who can buff you, in the spirit of RestedXP's
+Active Targets. It no longer only shows your target.
+
+- One row per player: portrait, name, level and their buffs.
+  - Click a buff icon to ask for it.
+  - Click the name to ask for everything you are missing from them.
+- Players come from:
+  - your target (highlighted, always on top)
+  - your group
+  - the player under the mouse
+  - friendly player nameplates
+- Players out of sight stay for 2 minutes. You can set how long, and how many rows the bar shows.
+- New options:
+  - "List players nearby, not only my target"
+  - "Hide the bar while nobody can buff me"
+  - "Players out of sight stay for"
+  - "Players on the bar at most"
+  - The Options page warns when friendly player nameplates are off.
+- New command `/askbuff clear` forgets the players on the bar.
+
+**Update:** `/reload` is enough when 1.0.0 is already installed.
+
 ## 1.0.0 (2026-12-12)
 
 First version.

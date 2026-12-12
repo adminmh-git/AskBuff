@@ -8,7 +8,7 @@ local Skin = ns.Skin
 local Options = { updaters = {}, tabs = {}, pages = {}, page = "buffs" }
 ns.Options = Options
 
-local W, H = 620, 470
+local W, H = 620, 510
 local COL2 = 340 -- x of the right column on the Options page
 local FOOTER_H = 40
 local ROW_H = 34
@@ -329,11 +329,14 @@ local function Percent(v) return math.floor(v * 100 + 0.5) .. " %" end
 local function BuildGeneral(page)
   local y = -4
   local function Row(extra) local cur = y - (extra or 0); y = cur - 26; return cur end
-  Label(page, "Request bar", 8, Row(), "GameFontNormal", "Header")
-  Check(page, "Show the bar when I target a buffer", 8, Row(), "showBar",
-    "A small bar with their buffs appears while you target a Paladin, Priest, Mage, Druid (and, if you tick them, Warlock or Shaman).")
-  Check(page, "Only when I'm missing a buff", 32, Row(), "onlyMissing")
+  Label(page, "The bar", 8, Row(), "GameFontNormal", "Header")
+  Check(page, "Show the bar", 8, Row(), "showBar",
+    "A small movable window with the players around you who can buff you, and their buffs.")
+  Check(page, "List players nearby, not only my target", 32, Row(), "scanNearby",
+    "Your group, the player under the mouse and every friendly player nameplate on screen.")
+  Check(page, "Only players I'm missing a buff from", 32, Row(), "onlyMissing")
   Check(page, "Show buffs I already have (dimmed)", 32, Row(), "showActive")
+  Check(page, "Hide the bar while nobody can buff me", 32, Row(), "hideEmpty")
   Check(page, "Hide it in combat", 32, Row(), "hideInCombat",
     "WoW Forever hides your buffs from addons in combat, so the bar cannot tell what you are missing then.")
   Check(page, "Lock its position", 32, Row(), "locked")
@@ -353,12 +356,15 @@ local function BuildGeneral(page)
   box:SetPoint("TOPLEFT", COL2, 0)
   box:SetPoint("BOTTOMRIGHT", 0, 0)
   local by = -4
-  local function BRow(h) local cur = by; by = by - (h or 46); return cur end
+  local function BRow(h) local cur = by; by = by - (h or 42); return cur end
   Label(box, "Timing and size", 0, BRow(26), "GameFontNormal", "Header")
   Stepper(box, "Ask the same player again after", 0, BRow(), "cooldown", 10, 600, 10, Seconds,
     "Clicking again before that does nothing (Shift-click asks anyway).")
   Stepper(box, "A buff counts as missing below", 0, BRow(), "refreshMinutes", 0, 30, 1, Minutes,
     "So you can ask for a fresh buff before the old one runs out.")
+  Stepper(box, "Players out of sight stay for", 0, BRow(), "forgetMinutes", 1, 15, 1, Minutes,
+    "A player whose nameplate is gone stays on the bar this long (a whisper still reaches them).")
+  Stepper(box, "Players on the bar at most", 0, BRow(), "maxRows", 1, 15, 1, tostring)
   Stepper(box, "Bar size", 0, BRow(), "scale", 0.6, 2, 0.1, Percent)
 
   local move = Button(box, "Move bar", 118)
@@ -378,7 +384,17 @@ local function BuildGeneral(page)
   keys:SetWidth(244)
   keys:SetWordWrap(true)
 
-  Updater(function() move:SetText(ns.Bar.moving and "Done" or "Move bar") end)
+  local plates = Label(box, "", 0, BRow() + 8, "GameFontHighlightSmall", "Hint")
+  plates:SetWidth(244)
+  plates:SetWordWrap(true)
+
+  Updater(function()
+    move:SetText(ns.Bar.moving and "Done" or "Move bar")
+    local on = ns.Nearby.FriendlyPlatesOn()
+    plates:SetText(on == false and ns.db.scanNearby
+      and "|cffff9933Friendly player nameplates are off,|r so the bar only finds your target, group and the player under the mouse."
+      or "")
+  end)
 end
 
 -- ---------------------------------------------------------------- window
@@ -452,7 +468,7 @@ function Options:Build()
   local foot = Label(frame, "", 22, 0, "GameFontDisableSmall", "Hint")
   foot:ClearAllPoints()
   foot:SetPoint("BOTTOMLEFT", 22, eui and 14 or 20)
-  foot:SetText("Target a player and click an icon on the bar, or right-click their portrait > Ask for a buff.")
+  foot:SetText("On the bar: click a buff icon to ask for it, or the name to ask for everything you're missing.")
   return frame
 end
 

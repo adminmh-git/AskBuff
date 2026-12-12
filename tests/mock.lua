@@ -137,7 +137,7 @@ method(FRAMES, "UnregisterAllEvents", function(s)
 end)
 
 -- textures
-method("Texture", "SetTexture", function(s, t) s.__texture = t end)
+method("Texture", "SetTexture", function(s, t) s.__texture = t; s.__portrait = nil end)
 method("Texture", "GetTexture", function(s) return s.__texture end)
 method("Texture", "SetColorTexture", function(s, r, g, b, a) s.__color = { r, g, b, a } end)
 method("Texture", "SetTexCoord", function() end)
@@ -320,6 +320,22 @@ function UnitName(unit)
   return u.name, u.surname
 end
 function UnitLevel(unit) local u = U(unit); return u and u.level or 0 end
+
+function IsInGroup() return MOCK.group == true or MOCK.raid == true end
+function IsInRaid() return MOCK.raid == true end
+function SetPortraitTexture(tex, unit)
+  assert(tex.__kind == "Texture" and U(unit), "SetPortraitTexture on a bad unit")
+  tex.__portrait = unit
+  tex.__texture = nil
+end
+MOCK.cvars = { nameplateShowFriendlyPlayers = true }
+C_CVar = { GetCVarBool = function(name) return MOCK.cvars[name] == true end }
+
+function MOCK.plate(i, u)
+  MOCK.units["nameplate" .. i] = u
+  MOCK.fire(u and "NAME_PLATE_UNIT_ADDED" or "NAME_PLATE_UNIT_REMOVED", "nameplate" .. i)
+  MOCK.flush()
+end
 
 function MOCK.setTarget(u)
   MOCK.units.target = u

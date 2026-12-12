@@ -13,8 +13,10 @@ ns.DEFAULTS = {
   askText = "Hi {name}! Could I get {buff}, please? Thank you!",
   thanksText = "Thanks for the {buff}, {name}!",
   autoThanks = true,     -- whisper the thanks text when an asked-for buff arrives
-  showBar = true,        -- the request bar when you target someone who can buff you
-  onlyMissing = true,    -- ... only while one of their buffs is missing on you
+  showBar = true,        -- the bar with the players who can buff you
+  scanNearby = true,     -- list players nearby (group, nameplates, mouseover), not only the target
+  onlyMissing = true,    -- only players you are missing a buff from
+  hideEmpty = true,      -- hide the bar while nobody can buff you
   showActive = true,     -- buffs you already have stay on the bar, dimmed
   hideInCombat = true,
   hideOwn = true,        -- leave out buffs you can cast yourself (not Paladin blessings)
@@ -23,6 +25,8 @@ ns.DEFAULTS = {
   locked = false,        -- bar cannot be dragged
   cooldown = 60,         -- seconds before the same player can be asked for the same buff again
   refreshMinutes = 3,    -- a buff with less time left counts as missing
+  forgetMinutes = 2,     -- a player out of sight stays on the bar this long
+  maxRows = 6,           -- players on the bar at most
   scale = 1,
   minimap = {},
 }
@@ -528,6 +532,14 @@ function ns.Changed()
   for _, fn in ipairs(listeners) do ns.Safe("refresh", fn) end
 end
 
+-- For events that come in bursts (nameplates, mouseover, roster): one refresh a moment later.
+local soon = false
+function ns.ChangedSoon()
+  if soon then return end
+  soon = true
+  C_Timer.After(0.25, function() soon = false; ns.Changed() end)
+end
+
 -- ---------------------------------------------------------------- slash commands
 
 local function Help()
@@ -536,6 +548,7 @@ local function Help()
   print("  /buffme " .. GREY .. "- ask your target (same as the key binding)|r")
   print("  /askbuff bar " .. GREY .. "- request bar on / off|r")
   print("  /askbuff move " .. GREY .. "- show the bar to drag it|r")
+  print("  /askbuff clear " .. GREY .. "- forget the players on the bar|r")
   print("  /askbuff minimap " .. GREY .. "- minimap button on / off|r")
   print("  /askbuff reset " .. GREY .. "- texts and options back to default|r")
 end
@@ -551,6 +564,9 @@ function ns.Slash(msg)
     ns.Print("request bar " .. (ns.db.showBar and "|cff00ff00on|r" or "|cffff5555off|r"))
   elseif cmd == "move" then
     if ns.Bar then ns.Bar:SetMoving(not ns.Bar.moving) end
+  elseif cmd == "clear" then
+    if ns.Nearby then ns.Nearby:Clear() end
+    ns.Changed()
   elseif cmd == "minimap" then
     if ns.MinimapButton then ns.MinimapButton:Toggle() end
   elseif cmd == "reset" then
@@ -601,7 +617,8 @@ ev:SetScript("OnEvent", function(self, event, unit)
       self:RegisterEvent("UNIT_AURA")
     end
     for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-        "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "UNIT_LEVEL", "UNIT_CONNECTION" }) do
+        "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "UNIT_LEVEL", "UNIT_CONNECTION",
+        "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "GROUP_ROSTER_UPDATE", "UPDATE_MOUSEOVER_UNIT" }) do
       self:RegisterEvent(e)
     end
     if ns.MinimapButton then ns.Safe("minimap setup", ns.MinimapButton.Setup, ns.MinimapButton) end
@@ -610,8 +627,9 @@ ev:SetScript("OnEvent", function(self, event, unit)
     if unit ~= "player" then return end
     ns.Safe("aura scan", ns.AurasChanged)
     ns.Changed()
-  elseif event == "UNIT_LEVEL" or event == "UNIT_CONNECTION" then
-    if unit == "target" or unit == "player" then ns.Changed() end
+  elseif event == "UNIT_LEVEL" or event == "UNIT_CONNECTION" or event == "NAME_PLATE_UNIT_ADDED"
+      or event == "NAME_PLATE_UNIT_REMOVED" or event == "GROUP_ROSTER_UPDATE" or event == "UPDATE_MOUSEOVER_UNIT" then
+    ns.ChangedSoon()
   elseif event == "SPELLS_CHANGED" then
     ns.SpellsChanged()
     ns.Changed()

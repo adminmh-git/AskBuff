@@ -1,13 +1,19 @@
--- Ask Buff - the request bar. It appears while you target a player who can buff you: one icon per
--- buff on your list for their class. Click = whisper them for it, Shift-click = ask even though you
--- just did, Right-click = the settings for that class. The framed icon is what the key binding
--- (and /buffme) would ask for; "All" asks for every missing buff in one whisper.
+-- Ask Buff - the bar: a small movable window (in the spirit of RestedXP's Active Targets) that lists
+-- the players around you who can buff you. One row per player: portrait, name, and the buffs they
+-- could give you.
+--   Click a buff icon -> whisper them for that buff
+--   Click the name    -> whisper them for what you are missing (a Paladin: the first blessing)
+--   Shift-click       -> ask again although you just did
+-- Buffs you already have are dimmed, with a check and the time left. The framed icons are what a
+-- click on the name asks for. Your target's row is highlighted and always on top.
 local ADDON, ns = ...
 local Skin = ns.Skin
-local Bar = { buttons = {} }
+local Bar = { rows = {} }
 ns.Bar = Bar
 
-local ICON, GAP, PAD, TITLE_H = 32, 4, 6, 16
+local PAD, TITLE_H, ROW_H, ROW_GAP = 6, 16, 28, 2
+local PORTRAIT, ICON, GAP = 24, 22, 3
+local NAME_MIN, NAME_MAX = 46, 110
 local GREY = "|cff9d9d9d"
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local BACKDROP = {
@@ -17,12 +23,13 @@ local BACKDROP = {
   insets = { left = 3, right = 3, top = 3, bottom = 3 },
 }
 
--- What the bar shows in move mode without a target.
-local SAMPLE = { sample = true, class = "PALADIN", name = "", first = "", level = 60 }
-local SAMPLE_LIST = {
-  { key = "wisdom", state = "missing" },
-  { key = "might", state = "active", left = 1800 },
-  { key = "kings", state = "missing" },
+-- What the bar shows in move mode when nobody is around (made-up players).
+local SAMPLE = {
+  { info = { sample = true, name = "Bren Harrow", first = "Bren", class = "PALADIN", level = 60 },
+    list = { { key = "wisdom", state = "missing" }, { key = "might", state = "active", left = 1800 },
+             { key = "kings", state = "missing" } } },
+  { info = { sample = true, name = "Aldric Stone", first = "Aldric", class = "PRIEST", level = 60 },
+    list = { { key = "fort", state = "missing" }, { key = "spirit", state = "missing" } } },
 }
 
 function ns.FormatLeft(left)
@@ -34,15 +41,15 @@ end
 local FormatLeft = ns.FormatLeft
 
 local function HideTooltip() GameTooltip:Hide() end
+local function Shift() return IsShiftKeyDown() and true or false end
 
--- ---------------------------------------------------------------- frame
+-- ---------------------------------------------------------------- widgets
 
-local function NewButton(f)
-  local b = CreateFrame("Button", nil, f)
+local function NewIcon(row)
+  local b = CreateFrame("Button", nil, row)
   b:SetSize(ICON, ICON)
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  -- frame around the icon the key binding would ask for
-  b.ring = b:CreateTexture(nil, "BACKGROUND")
+  b.ring = b:CreateTexture(nil, "BACKGROUND") -- framed = what a click on the name asks for
   b.ring:SetPoint("TOPLEFT", -2, 2)
   b.ring:SetPoint("BOTTOMRIGHT", 2, -2)
   Skin.Tinted(b.ring, 0.95)
@@ -54,23 +61,50 @@ local function NewButton(f)
   b.cd:SetAllPoints()
   if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(true) end
   b.check = b:CreateTexture(nil, "OVERLAY")
-  b.check:SetSize(14, 14)
+  b.check:SetSize(12, 12)
   b.check:SetPoint("TOPRIGHT", 3, 3)
   b.check:SetTexture(CHECK)
   b.time = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
   b.time:SetPoint("BOTTOM", 0, 1)
   b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-  b:SetScript("OnClick", function(self, button) ns.Safe("bar click", Bar.Click, Bar, self, button) end)
-  b:SetScript("OnEnter", function(self) ns.Safe("bar tooltip", Bar.Tooltip, Bar, self) end)
+  b:SetScript("OnClick", function(self, button) ns.Safe("bar click", Bar.ClickIcon, Bar, self, button) end)
+  b:SetScript("OnEnter", function(self) ns.Safe("bar tooltip", Bar.IconTooltip, Bar, self) end)
   b:SetScript("OnLeave", HideTooltip)
   return b
+end
+
+local function NewRow(f)
+  local r = CreateFrame("Button", nil, f)
+  r:SetHeight(ROW_H)
+  r:RegisterForClicks("LeftButtonUp")
+  r.bg = r:CreateTexture(nil, "BACKGROUND") -- your target's row
+  r.bg:SetAllPoints()
+  Skin.Tinted(r.bg, 0.16)
+  r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+  Skin.Apply("Highlight", r, 0.06)
+  r.portrait = r:CreateTexture(nil, "ARTWORK")
+  r.portrait:SetSize(PORTRAIT, PORTRAIT)
+  r.portrait:SetPoint("LEFT", 2, 0)
+  r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.name:SetPoint("TOPLEFT", r.portrait, "TOPRIGHT", 5, -1)
+  r.name:SetJustifyH("LEFT")
+  Skin.Apply("Font", r.name)
+  r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+  r.sub:SetJustifyH("LEFT")
+  Skin.Apply("Hint", r.sub)
+  r.icons = {}
+  r:SetScript("OnClick", function(self) ns.Safe("bar click", Bar.ClickRow, Bar, self) end)
+  r:SetScript("OnEnter", function(self) ns.Safe("bar tooltip", Bar.RowTooltip, Bar, self) end)
+  r:SetScript("OnLeave", HideTooltip)
+  return r
 end
 
 function Bar:Build()
   if self.frame then return self.frame end
   local f = CreateFrame("Frame", "AskBuffBar", UIParent, "BackdropTemplate")
   self.frame = f
-  f:SetSize(120, PAD * 2 + TITLE_H + ICON)
+  f:SetSize(140, 60)
   f:SetFrameStrata("MEDIUM")
   f:SetClampedToScreen(true)
   f:SetMovable(true)
@@ -90,6 +124,11 @@ function Bar:Build()
   f.title:SetJustifyH("LEFT")
   Skin.Apply("Font", f.title)
 
+  f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.empty:SetPoint("TOPLEFT", PAD + 1, -(PAD + TITLE_H + 2))
+  f.empty:SetText("Nobody around can buff you.")
+  Skin.Apply("Hint", f.empty)
+
   local cog = CreateFrame("Button", nil, f)
   cog:SetSize(13, 13)
   cog:SetPoint("TOPRIGHT", -PAD + 1, -PAD + 1)
@@ -100,7 +139,7 @@ function Bar:Build()
   cog:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
   cog:SetScript("OnClick", function()
     if Bar.moving then Bar:SetMoving(false) end
-    ns.Options:Open("buffs", Bar.info and not Bar.info.sample and Bar.info.class or nil)
+    ns.Options:Toggle()
   end)
   cog:SetScript("OnEnter", function(s)
     GameTooltip:SetOwner(s, "ANCHOR_TOP")
@@ -109,21 +148,6 @@ function Bar:Build()
   end)
   cog:SetScript("OnLeave", HideTooltip)
   f.cog = cog
-
-  f.all = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-  f.all:SetSize(34, ICON)
-  f.all:SetText("All")
-  Skin.Apply("Button", f.all)
-  f.all:SetScript("OnClick", function() ns.Safe("bar click", Bar.AskAll, Bar) end)
-  f.all:SetScript("OnEnter", function(s)
-    GameTooltip:SetOwner(s, "ANCHOR_TOP")
-    GameTooltip:AddLine("Ask for everything you are missing")
-    if Bar.info and Bar.keys then
-      GameTooltip:AddLine(ns.Fill(ns.db.askText, Bar.keys, Bar.info.first), 1, 1, 1, true)
-    end
-    GameTooltip:Show()
-  end)
-  f.all:SetScript("OnLeave", HideTooltip)
 
   f:SetScript("OnHide", function() Bar:StopTicker() end)
   f:Hide()
@@ -178,7 +202,7 @@ function Bar:StopTicker()
 end
 
 function Bar:Hide()
-  self.info, self.keys = nil, nil
+  self.data = nil
   if self.frame then self.frame:Hide() end
   self:StopTicker()
 end
@@ -187,105 +211,200 @@ local function InCombat()
   return (InCombatLockdown and InCombatLockdown()) and true or false
 end
 
+-- The rows: { info = player, list = buffs (see ns.BuffsFor) }, at most db.maxRows.
+function Bar:Collect()
+  local db = ns.db
+  ns.Nearby:Scan()
+  local auras = ns.ScanPlayer() or {}
+  local rows = {}
+  for _, e in ipairs(ns.Nearby:Sorted()) do
+    local list, missing = ns.BuffsFor(e, auras)
+    if not db.showActive then
+      local keep = {}
+      for _, x in ipairs(list) do if x.state ~= "active" then keep[#keep + 1] = x end end
+      list = keep
+    end
+    if #list > 0 and (not db.onlyMissing or missing > 0) then
+      rows[#rows + 1] = { info = e, list = list }
+      if #rows >= (db.maxRows or 6) then break end
+    end
+  end
+  return rows
+end
+
 function Bar:Refresh()
   if not ns.db or not ns.char then return end
   local db = ns.db
-  local info, list, missing
+  local rows
   if self.moving then
-    info = ns.UnitInfo("target")
-    if info then list = ns.BuffsFor(info) end
-    if not info or #list == 0 then info, list = SAMPLE, SAMPLE_LIST end
+    rows = self:Collect()
+    if #rows == 0 then rows = SAMPLE end
   else
     if not db.showBar or (db.hideInCombat and InCombat()) then return self:Hide() end
-    info = ns.UnitInfo("target")
-    if not info then return self:Hide() end
-    list, missing = ns.BuffsFor(info)
-    if not db.showActive then
-      local keep = {}
-      for _, e in ipairs(list) do if e.state ~= "active" then keep[#keep + 1] = e end end
-      list = keep
-    end
-    if #list == 0 or (db.onlyMissing and missing == 0) then return self:Hide() end
+    rows = self:Collect()
+    if #rows == 0 and db.hideEmpty then return self:Hide() end
   end
   self:Build()
-  self.info, self.list = info, list
-  self:Layout(info, list)
+  self.data = rows
+  self:Layout(rows)
   self.frame:Show()
   self:StartTicker()
 end
 
-function Bar:Layout(info, list)
-  local f = self.frame
-  if info.sample then
-    f.title:SetText("Ask Buff  " .. GREY .. "drag to move|r")
-  else
-    f.title:SetText("Ask " .. ns.ClassColored(info.first, info.class))
+local function SetPortrait(tex, info)
+  local unit = info.unit
+  if unit and SetPortraitTexture and ns.UnitFullName(unit) == info.name then
+    tex:SetTexCoord(0, 1, 0, 1)
+    if pcall(SetPortraitTexture, tex, unit) then return end
   end
-  local keys = info.sample and {} or ns.PickKeys(list)
-  self.keys = keys
-  local framed = {}
-  for _, k in ipairs(keys) do framed[k] = true end
-  local y = -(PAD + TITLE_H)
-  for i, e in ipairs(list) do
-    local b = self.buttons[i]
-    if not b then b = NewButton(f); self.buttons[i] = b end
-    b.entry = e
-    b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + (i - 1) * (ICON + GAP), y)
-    b.icon:SetTexture(ns.BuffIcon(e.key))
-    local active = e.state == "active"
-    b.icon:SetDesaturated(active)
-    b.icon:SetAlpha(active and 0.5 or 1)
-    b.check:SetShown(active)
-    b.time:SetText(e.left and FormatLeft(e.left) or "")
-    b.ring:SetShown(framed[e.key] == true)
-    local t = not info.sample and ns.asked[info.name:lower() .. ":" .. e.key]
-    if t and ns.CooldownLeft(info.name, e.key) > 0 then
-      b.cd:SetCooldown(t, ns.db.cooldown)
-    elseif b.cd.Clear then
-      b.cd:Clear()
-    else
-      b.cd:SetCooldown(0, 0)
-    end
-    b:Show()
-  end
-  for i = #list + 1, #self.buttons do self.buttons[i]:Hide() end
-
-  local n = #list
-  local w = PAD * 2 + n * ICON + (n - 1) * GAP
-  local showAll = #keys > 1
-  f.all:SetShown(showAll)
-  if showAll then
-    f.all:ClearAllPoints()
-    f.all:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + n * (ICON + GAP), y)
-    w = w + GAP + f.all:GetWidth()
-  end
-  local tw = f.title:GetStringWidth() + PAD * 2 + 20
-  f:SetSize(math.max(w, tw), PAD * 2 + TITLE_H + ICON)
+  tex:SetTexture(ns.CLASS_ICON[info.class])
+  tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 end
 
--- ---------------------------------------------------------------- clicks and tooltip
+local SOURCE_TEXT = { target = "target", group = "group", mouseover = "nearby", nameplate = "nearby" }
 
-function Bar:Click(b, button)
-  local info, e = self.info, b.entry
-  if not info or not e then return end
+local function SubText(info)
+  local lvl = (info.level and info.level > 0) and tostring(info.level) or "??"
+  local where = SOURCE_TEXT[info.source]
+  if not where and info.seen then
+    where = ns.FormatLeft(ns.Now() - info.seen) .. " ago"
+  end
+  if info.sample then where = "sample" end
+  return lvl .. (where and ("  " .. where) or "")
+end
+
+function Bar:Layout(rows)
+  local f = self.frame
+  f.title:SetText(self.moving and ("Ask Buff  " .. GREY .. "drag to move|r") or "Ask Buff")
+  f.empty:SetShown(#rows == 0)
+
+  -- name column as wide as the longest name (within limits)
+  local nameW = NAME_MIN
+  for i, data in ipairs(rows) do
+    local r = self.rows[i]
+    if not r then r = NewRow(f); self.rows[i] = r end
+    r.name:SetText(ns.ClassColored(data.info.first, data.info.class))
+    r.sub:SetText(SubText(data.info))
+    nameW = math.max(nameW, r.name:GetStringWidth() + 4, r.sub:GetStringWidth() + 4)
+  end
+  nameW = math.min(nameW, NAME_MAX)
+
+  local iconX = 2 + PORTRAIT + 5 + nameW + 4
+  local widest = 0
+  for i, data in ipairs(rows) do
+    local r, info = self.rows[i], data.info
+    r.data = data
+    r:ClearAllPoints()
+    r:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(PAD + TITLE_H + (i - 1) * (ROW_H + ROW_GAP)))
+    r.name:SetWidth(nameW)
+    r.sub:SetWidth(nameW)
+    r.bg:SetShown(info.source == "target")
+    if info.sample then
+      r.portrait:SetTexture(ns.CLASS_ICON[info.class])
+      r.portrait:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    else
+      SetPortrait(r.portrait, info)
+    end
+    r.portrait:SetAlpha(info.unit and 1 or 0.6)
+
+    local keys = info.sample and {} or ns.PickKeys(data.list)
+    local framed = {}
+    for _, k in ipairs(keys) do framed[k] = true end
+    for j, e in ipairs(data.list) do
+      local b = r.icons[j]
+      if not b then b = NewIcon(r); r.icons[j] = b end
+      b.entry, b.row = e, r
+      b:ClearAllPoints()
+      b:SetPoint("LEFT", r, "LEFT", iconX + (j - 1) * (ICON + GAP), 0)
+      b.icon:SetTexture(ns.BuffIcon(e.key))
+      local active = e.state == "active"
+      b.icon:SetDesaturated(active)
+      b.icon:SetAlpha(active and 0.5 or 1)
+      b.check:SetShown(active)
+      b.time:SetText(e.left and FormatLeft(e.left) or "")
+      b.ring:SetShown(framed[e.key] == true)
+      local t = not info.sample and ns.asked[info.name:lower() .. ":" .. e.key]
+      if t and ns.CooldownLeft(info.name, e.key) > 0 then
+        b.cd:SetCooldown(t, ns.db.cooldown)
+      elseif b.cd.Clear then
+        b.cd:Clear()
+      else
+        b.cd:SetCooldown(0, 0)
+      end
+      b:Show()
+    end
+    for j = #data.list + 1, #r.icons do r.icons[j]:Hide() end
+    local w = iconX + #data.list * (ICON + GAP) - GAP + 2
+    r:SetWidth(w)
+    widest = math.max(widest, w)
+    r:Show()
+  end
+  for i = #rows + 1, #self.rows do self.rows[i]:Hide() end
+
+  local titleW = f.title:GetStringWidth() + 30
+  local emptyW = #rows == 0 and (f.empty:GetStringWidth() + PAD * 2 + 4) or 0
+  for i = 1, #rows do self.rows[i]:SetWidth(math.max(widest, titleW - PAD * 2)) end
+  f:SetWidth(math.max(PAD * 2 + widest, titleW, emptyW))
+  local body = #rows > 0 and (#rows * (ROW_H + ROW_GAP) - ROW_GAP) or 16
+  f:SetHeight(PAD * 2 + TITLE_H + body)
+end
+
+-- ---------------------------------------------------------------- clicks
+
+function Bar:ClickIcon(b, button)
+  local data, e = b.row and b.row.data, b.entry
+  if not data or not e then return end
   if button == "RightButton" then
     if self.moving then self:SetMoving(false) end
     ns.Options:Open("buffs", ns.BUFFS[e.key].class)
     return
   end
-  if info.sample then return end
-  ns.Ask(info, { e.key }, IsShiftKeyDown() and true or false)
+  if data.info.sample then return end
+  ns.Ask(data.info, { e.key }, Shift())
 end
 
-function Bar:AskAll()
-  if not self.info or self.info.sample or not self.keys or #self.keys == 0 then return end
-  ns.Ask(self.info, self.keys, IsShiftKeyDown() and true or false)
+function Bar:ClickRow(r)
+  local data = r.data
+  if not data or data.info.sample then return end
+  local keys = ns.PickKeys(data.list)
+  if #keys == 0 then
+    ns.Print("You already have everything " .. data.info.first .. " can give you.")
+    return
+  end
+  ns.Ask(data.info, keys, Shift())
 end
 
-function Bar:Tooltip(b)
-  local e, info = b.entry, self.info
-  if not e or not info then return end
+-- ---------------------------------------------------------------- tooltips
+
+local WHERE = { target = "Your target", group = "In your group", mouseover = "Nearby", nameplate = "Nearby" }
+
+function Bar:RowTooltip(r)
+  local data = r.data
+  if not data then return end
+  local info = data.info
+  GameTooltip:SetOwner(r, "ANCHOR_TOP")
+  GameTooltip:AddLine(ns.ClassColored(info.name, info.class))
+  local lvl = (info.level and info.level > 0) and ("Level " .. info.level .. " ") or ""
+  GameTooltip:AddLine(lvl .. ns.ClassName(info.class), 1, 1, 1)
+  if not info.sample then
+    local where = WHERE[info.source] or ("Seen " .. FormatLeft(ns.Now() - (info.seen or ns.Now())) .. " ago")
+    GameTooltip:AddLine(where, 0.6, 0.6, 0.6)
+    local keys = ns.PickKeys(data.list)
+    GameTooltip:AddLine(" ")
+    if #keys > 0 then
+      GameTooltip:AddLine("Click: " .. ns.Fill(ns.db.askText, keys, info.first), 1, 1, 1, true)
+      GameTooltip:AddLine(GREY .. "Shift-click:|r ask again", 1, 1, 1)
+    else
+      GameTooltip:AddLine("You have everything " .. info.first .. " can give you.", 0.5, 1, 0.5, true)
+    end
+  end
+  GameTooltip:Show()
+end
+
+function Bar:IconTooltip(b)
+  local e, data = b.entry, b.row and b.row.data
+  if not e or not data then return end
+  local info = data.info
   local buff = ns.BUFFS[e.key]
   GameTooltip:SetOwner(b, "ANCHOR_TOP")
   GameTooltip:AddLine(ns.BuffName(e.key))
@@ -304,15 +423,13 @@ function Bar:Tooltip(b)
   end
   if not info.sample then
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(ns.Fill(ns.db.askText, { e.key }, info.first), 1, 1, 1, true)
+    GameTooltip:AddLine("Click: " .. ns.Fill(ns.db.askText, { e.key }, info.first), 1, 1, 1, true)
     local left = ns.CooldownLeft(info.name, e.key)
     if left > 0 then
       GameTooltip:AddLine(("Asked %d s ago."):format(ns.db.cooldown - math.ceil(left)), 0.6, 0.6, 0.6)
     end
+    GameTooltip:AddLine(GREY .. "Shift-click:|r ask again   " .. GREY .. "Right-click:|r buff settings", 1, 1, 1)
   end
-  GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(GREY .. "Click:|r ask   " .. GREY .. "Shift-click:|r ask again   "
-    .. GREY .. "Right-click:|r settings", 1, 1, 1)
   GameTooltip:Show()
 end
 

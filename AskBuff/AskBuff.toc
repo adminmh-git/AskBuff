@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Ask Buff
-## Notes: Target a Paladin, Priest, Mage or Druid and ask them for the buff you are missing with one click. Settings window, minimap button, /askbuff
+## Notes: A movable bar lists the Paladins, Priests, Mages and Druids around you; click a buff to whisper them for it. Settings window, minimap button, /askbuff
 ## Author: nero
-## Version: 1.0.0
+## Version: 1.1.0
 ## IconTexture: Interface\Icons\Spell_Holy_SealOfWisdom
 ## OptionalDeps: EllesmereUI
 ## SavedVariables: AskBuffDB
@@ -16,6 +16,7 @@ Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Data.lua
 Core.lua
 Skin.lua
+Nearby.lua
 Bar.lua
 Options.lua
 Menu.lua

@@ -11,7 +11,9 @@ local function sentCount() return #MOCK.sent end
 -- made-up players
 local ME = { name = "Tilly", surname = "Brook", class = "MAGE", level = 40 }
 local PALA = { name = "Bren", surname = "Harrow", class = "PALADIN", level = 60 }
+local PALA2 = { name = "Cora", surname = "Finch", class = "PALADIN", level = 50 }
 local PRIEST = { name = "Aldric", surname = "Stone", class = "PRIEST", level = 60 }
+local DRUID = { name = "Fenn", surname = "Moss", class = "DRUID", level = 40 }
 local MAGE = { name = "Mira", surname = "Vale", class = "MAGE", level = 60 }
 local LOWPALA = { name = "Pip", surname = "Ashdown", class = "PALADIN", level = 10 }
 local ENEMY = { name = "Ser", surname = "Holt", class = "PALADIN", level = 60, faction = "Alliance" }
@@ -20,11 +22,36 @@ local WARRIOR = { name = "Rook", surname = "Dale", class = "WARRIOR", level = 60
 MOCK.units.player = ME
 MOCK.known[1459] = true -- Tilly knows Arcane Intellect
 
+local bar = ns.Bar
+local function shown() return AskBuffBar ~= nil and AskBuffBar:IsShown() end
+local function visibleRows()
+  local out = {}
+  for _, r in ipairs(bar.rows) do if r:IsShown() then out[#out + 1] = r end end
+  return out
+end
+local function rowOf(first)
+  for _, r in ipairs(visibleRows()) do if r.data.info.first == first then return r end end
+end
+local function iconOf(r, key)
+  for _, b in ipairs(r and r.icons or {}) do if b:IsShown() and b.entry.key == key then return b end end
+end
+local function iconKeys(r)
+  local out = {}
+  for _, b in ipairs(r and r.icons or {}) do if b:IsShown() then out[#out + 1] = b.entry.key end end
+  return table.concat(out, ",")
+end
+local function names()
+  local out = {}
+  for _, r in ipairs(visibleRows()) do out[#out + 1] = r.data.info.first end
+  return table.concat(out, ",")
+end
+
 if EUI == "early" then MOCK.euiArrive() end
 MOCK.login()
 
 -- ------------------------------------------------ settings after login
 check(AskBuffDB and AskBuffDB.askText == ns.DEFAULTS.askText, "account settings created")
+check(AskBuffDB.scanNearby == true and AskBuffDB.maxRows == 6 and AskBuffDB.forgetMinutes == 2, "bar defaults")
 check(AskBuffCharDB and AskBuffCharDB.order.PALADIN[1] == "wisdom", "a Mage wants Wisdom first")
 check(AskBuffCharDB.enabled.wisdom == true and AskBuffCharDB.enabled.might == false, "Mage: Wisdom on, Might off")
 check(AskBuffCharDB.enabled.salvation == false and AskBuffCharDB.enabled.thorns == false, "opt-in buffs off")
@@ -33,50 +60,51 @@ check(MOCK.icons.AskBuff and MOCK.icons.AskBuff.shown, "minimap button registere
 check(SlashCmdList.ASKBUFF and SlashCmdList.ASKBUFFME, "slash commands")
 check(MOCK.menus.MENU_UNIT_TARGET and MOCK.menus.MENU_UNIT_PARTY, "unit menus hooked")
 
--- ------------------------------------------------ no target / wrong targets: no bar
-check(not (AskBuffBar and AskBuffBar:IsShown()), "no bar without a target")
+-- ------------------------------------------------ nobody around / wrong targets: no bar
+check(not shown(), "no bar while nobody is around")
 for _, u in ipairs({ ENEMY, NPC, WARRIOR }) do
   MOCK.setTarget(u)
-  check(not (AskBuffBar and AskBuffBar:IsShown()), "no bar for " .. u.name)
+  check(not shown(), "no bar for " .. u.name)
 end
 MOCK.setTarget(ME)
-MOCK.units.target = ME
-MOCK.fire("PLAYER_TARGET_CHANGED")
-check(not (AskBuffBar and AskBuffBar:IsShown()), "no bar for yourself")
+check(not shown(), "no bar for yourself")
 
--- ------------------------------------------------ Paladin: bar, click, cooldown
+-- ------------------------------------------------ target a Paladin: one row
 MOCK.setTarget(PALA)
-local bar = ns.Bar
-check(AskBuffBar and AskBuffBar:IsShown(), "bar shown for a Paladin")
-check(has(AskBuffBar.title:GetText(), "Bren"), "bar title has the first name")
-check(bar.buttons[1]:IsShown() and bar.buttons[1].entry.key == "wisdom", "first icon = Wisdom")
-check(bar.buttons[2]:IsShown() and bar.buttons[2].entry.key == "kings", "second icon = Kings (Might is off)")
-check(not (bar.buttons[3] and bar.buttons[3]:IsShown()), "only two icons")
-check(bar.buttons[1].ring:IsShown() and not bar.buttons[2].ring:IsShown(), "Wisdom framed (what the hotkey asks)")
-check(not AskBuffBar.all:IsShown(), "no All button for a Paladin")
+check(shown() and names() == "Bren", "one row for the targeted Paladin: " .. names())
+local row = rowOf("Bren")
+check(row and iconKeys(row) == "wisdom,kings", "Wisdom and Kings (Might is off): " .. iconKeys(row))
+check(row and row.bg:IsShown(), "target row highlighted")
+check(row and row.portrait.__portrait == "target", "portrait of the target")
+check(has(row and row.sub:GetText(), "60") and has(row and row.sub:GetText(), "target"), "level and 'target' under the name")
+check(iconOf(row, "wisdom").ring:IsShown() and not iconOf(row, "kings").ring:IsShown(), "Wisdom framed (one blessing per Paladin)")
 check(MOCK.liveTickers() == 1, "bar ticker running")
 
-bar.buttons[1]:Click("LeftButton")
+iconOf(row, "wisdom"):Click("LeftButton")
 local s = MOCK.lastSent()
 check(s and s.type == "WHISPER" and s.target == "Bren Harrow", "whisper goes to First Last")
 check(s and s.msg == "Hi Bren! Could I get Blessing of Wisdom, please? Thank you!", "request text: " .. tostring(s and s.msg))
 check(has(MOCK.lastPrint(), "Asked") and has(MOCK.lastPrint(), "Blessing of Wisdom"), "chat confirmation")
-check(bar.buttons[1].cd.__cd and bar.buttons[1].cd.__cd[2] == 60, "cooldown swipe on the icon")
+row = rowOf("Bren")
+check(iconOf(row, "wisdom").cd.__cd and iconOf(row, "wisdom").cd.__cd[2] == 60, "cooldown swipe on the icon")
 
 local n = sentCount()
-bar.buttons[1]:Click("LeftButton")
+iconOf(row, "wisdom"):Click("LeftButton")
 check(sentCount() == n and has(MOCK.lastPrint(), "You just asked"), "second click within the cooldown does nothing")
 MOCK.shift = true
-bar.buttons[1]:Click("LeftButton")
+iconOf(row, "wisdom"):Click("LeftButton")
 MOCK.shift = false
 check(sentCount() == n + 1, "Shift-click asks again")
 
 GameTooltip.__lines = nil
-bar.buttons[2].__scripts.OnEnter(bar.buttons[2])
-check(GameTooltip.__lines and has(GameTooltip.__lines[1], "Blessing of Kings"), "tooltip names the buff")
-check(has(table.concat(GameTooltip.__lines, "\n"), "Could I get Blessing of Kings"), "tooltip shows the whisper")
+local kings = iconOf(row, "kings")
+kings.__scripts.OnEnter(kings)
+check(GameTooltip.__lines and has(GameTooltip.__lines[1], "Blessing of Kings"), "icon tooltip names the buff")
+check(has(table.concat(GameTooltip.__lines, "\n"), "Could I get Blessing of Kings"), "icon tooltip shows the whisper")
+row.__scripts.OnEnter(row)
+check(has(table.concat(GameTooltip.__lines, "\n"), "Your target"), "row tooltip says where the player is")
 
--- ------------------------------------------------ the buff arrives: thank-you, bar updates
+-- ------------------------------------------------ the buff arrives: thank-you, row updates
 MOCK.now = MOCK.now + 10
 n = sentCount()
 MOCK.setAuras({ { spellId = 25894, expirationTime = MOCK.now + 3600, sourceUnit = "target" } }) -- Greater Wisdom
@@ -84,19 +112,20 @@ MOCK.flush()
 s = MOCK.lastSent()
 check(sentCount() == n + 1 and s.msg == "Thanks for the Blessing of Wisdom, Bren!" and s.target == "Bren Harrow",
   "thank-you whisper: " .. tostring(s and s.msg))
-check(AskBuffBar:IsShown(), "bar stays: Kings still missing")
-check(bar.buttons[1].check:IsShown() and bar.buttons[1].icon.__desat, "Wisdom dimmed with a check")
-check(bar.buttons[1].time:GetText() == "1h", "time left on Wisdom")
-check(bar.buttons[2].ring:IsShown() and not bar.buttons[1].ring:IsShown(), "Kings framed now")
+row = rowOf("Bren")
+check(row ~= nil, "row stays: Kings still missing")
+check(iconOf(row, "wisdom").check:IsShown() and iconOf(row, "wisdom").icon.__desat, "Wisdom dimmed with a check")
+check(iconOf(row, "wisdom").time:GetText() == "1h", "time left on Wisdom")
+check(iconOf(row, "kings").ring:IsShown() and not iconOf(row, "wisdom").ring:IsShown(), "Kings framed now")
 
--- hotkey asks the first missing one (Kings)
+-- clicking the name asks for the framed buff
 n = sentCount()
-AskBuff_AskTarget()
-check(sentCount() == n + 1 and has(MOCK.lastSent().msg, "Blessing of Kings"), "hotkey asks for Kings")
+row:Click("LeftButton")
+check(sentCount() == n + 1 and has(MOCK.lastSent().msg, "Blessing of Kings"), "name click asks for Kings")
 SlashCmdList.ASKBUFFME("")
 check(sentCount() == n + 1 and has(MOCK.lastPrint(), "You just asked"), "/buffme respects the cooldown")
 
--- Kings arrives from someone else: no thank-you to Bren
+-- Kings arrives from someone else: no thank-you to Bren, and Bren's row goes
 MOCK.units.party1 = { name = "Other", surname = "Paladin", class = "PALADIN", level = 60 }
 n = sentCount()
 MOCK.now = MOCK.now + 5
@@ -105,89 +134,139 @@ MOCK.setAuras({
   { spellId = 20217, expirationTime = MOCK.now + 3600, sourceUnit = "party1" },
 })
 MOCK.flush()
+MOCK.units.party1 = nil
 check(sentCount() == n, "no thank-you when someone else cast it")
-check(not AskBuffBar:IsShown(), "bar hides: nothing missing (only-missing on)")
+check(not shown(), "bar hides: nothing missing")
 check(MOCK.liveTickers() == 0, "ticker stopped with the bar")
 AskBuff_AskTarget()
 check(sentCount() == n and has(MOCK.lastPrint(), "already have everything"), "hotkey: nothing to ask")
 
--- show the bar with everything active
 AskBuffDB.onlyMissing = false
 ns.Changed()
-check(AskBuffBar:IsShown() and bar.buttons[1].check:IsShown() and bar.buttons[2].check:IsShown(), "only-missing off: all dimmed")
+row = rowOf("Bren")
+check(row and iconOf(row, "wisdom").check:IsShown() and iconOf(row, "kings").check:IsShown(), "only-missing off: row with all dimmed")
 AskBuffDB.onlyMissing = true
 ns.Changed()
 
--- buff running low counts as missing again
 MOCK.now = MOCK.now + 3600 - 120
 ns.Changed()
-check(AskBuffBar:IsShown() and bar.buttons[1].entry.state == "low", "Wisdom with 2 min left counts as missing")
+row = rowOf("Bren")
+check(row and iconOf(row, "wisdom") and iconOf(row, "wisdom").entry.state == "low", "Wisdom with 2 min left counts as missing")
 
--- ------------------------------------------------ Priest: two buffs, All, one thank-you
+-- ------------------------------------------------ players nearby (nameplates)
 MOCK.auras = {}
+ns.Changed()
+MOCK.setTarget(nil)
+check(shown() and names() == "Bren", "Bren stays a while after the target is gone")
+check(rowOf("Bren").portrait.__portrait == nil and rowOf("Bren").portrait.__texture == ns.CLASS_ICON.PALADIN, "class icon when out of sight")
 MOCK.now = MOCK.now + 7200
-MOCK.setTarget(PRIEST)
-check(AskBuffBar:IsShown() and bar.buttons[1].entry.key == "fort" and bar.buttons[2].entry.key == "spirit", "Priest: Fortitude, Spirit")
-check(AskBuffBar.all:IsShown(), "All button for two missing buffs")
-check(bar.buttons[1].ring:IsShown() and bar.buttons[2].ring:IsShown(), "both framed")
+ns.Changed()
+check(not shown(), "forgotten after 2 minutes")
+
+MOCK.plate(1, PRIEST)
+MOCK.plate(2, MAGE)
+MOCK.plate(3, ENEMY)
+MOCK.plate(4, PALA2)
+check(shown() and names() == "Aldric,Cora", "nearby rows: Priest and Paladin, not the Mage or the enemy: " .. names())
+check(rowOf("Aldric").portrait.__portrait == "nameplate1", "portrait from the nameplate")
+check(not rowOf("Aldric").bg:IsShown(), "no target highlight")
+check(has(rowOf("Cora").sub:GetText(), "50"), "level of the nearby Paladin")
+local pr = rowOf("Aldric")
+check(iconKeys(pr) == "fort,spirit" and iconOf(pr, "fort").ring:IsShown() and iconOf(pr, "spirit").ring:IsShown(),
+  "Priest: Fortitude and Spirit, both framed")
 n = sentCount()
-AskBuffBar.all:Click("LeftButton")
+pr:Click("LeftButton")
 s = MOCK.lastSent()
-check(sentCount() == n + 1 and s.msg == "Hi Aldric! Could I get Power Word: Fortitude and Divine Spirit, please? Thank you!",
-  "one whisper for both: " .. tostring(s and s.msg))
+check(sentCount() == n + 1 and s.target == "Aldric Stone"
+  and s.msg == "Hi Aldric! Could I get Power Word: Fortitude and Divine Spirit, please? Thank you!",
+  "name click asks for both: " .. tostring(s and s.msg))
 MOCK.now = MOCK.now + 3
-MOCK.setAuras({ { spellId = 10938, expirationTime = MOCK.now + 1800, sourceUnit = "target" } })
-MOCK.setAuras({ { spellId = 10938, expirationTime = MOCK.now + 1800, sourceUnit = "target" },
-                { spellId = 27841, expirationTime = MOCK.now + 1800, sourceUnit = "target" } })
+MOCK.setAuras({ { spellId = 10938, expirationTime = MOCK.now + 1800, sourceUnit = "nameplate1" } })
+MOCK.setAuras({ { spellId = 10938, expirationTime = MOCK.now + 1800, sourceUnit = "nameplate1" },
+                { spellId = 27841, expirationTime = MOCK.now + 1800, sourceUnit = "nameplate1" } })
 check(sentCount() == n + 1, "thank-you waits a moment")
 MOCK.flush()
 s = MOCK.lastSent()
-check(sentCount() == n + 2 and s.msg == "Thanks for the Power Word: Fortitude and Divine Spirit, Aldric!", "one thank-you for both: " .. tostring(s and s.msg))
+check(sentCount() == n + 2 and s.msg == "Thanks for the Power Word: Fortitude and Divine Spirit, Aldric!",
+  "one thank-you for both: " .. tostring(s and s.msg))
+check(names() == "Cora", "Aldric's row gone once buffed")
 
--- ------------------------------------------------ Mage target: Arcane Intellect is mine, nothing to show
+-- a nameplate goes away: the player stays a while, faded
+MOCK.plate(4, nil)
+check(names() == "Cora" and rowOf("Cora").portrait.__alpha == 0.6, "Cora stays, faded")
+MOCK.now = MOCK.now + 30
+ns.Changed()
+check(has(rowOf("Cora").sub:GetText(), "30s ago"), "shows when last seen")
+iconOf(rowOf("Cora"), "wisdom"):Click("LeftButton")
+check(MOCK.lastSent().target == "Cora Finch", "whisper reaches a player out of sight")
+
+-- ------------------------------------------------ group, order, limits
+MOCK.group = true
+MOCK.units.party1 = DRUID
+MOCK.fire("GROUP_ROSTER_UPDATE")
+MOCK.flush()
+check(names() == "Fenn,Cora", "group member before nearby players: " .. names())
+check(has(rowOf("Fenn").sub:GetText(), "group"), "group label")
+MOCK.setTarget(PALA)
+check(names() == "Bren,Fenn,Cora", "target on top: " .. names())
+AskBuffDB.maxRows = 2
+ns.Changed()
+check(names() == "Bren,Fenn", "max rows")
+AskBuffDB.maxRows = 6
+AskBuffDB.scanNearby = false
+ns.Changed()
+check(names() == "Bren", "nearby off: only the target")
+AskBuffDB.scanNearby = true
+ns.Changed()
+MOCK.group = false
+MOCK.units.party1 = nil
+MOCK.plate(1, nil)
+MOCK.plate(2, nil)
+MOCK.plate(3, nil)
+SlashCmdList.ASKBUFF("clear")
+check(names() == "Bren", "/askbuff clear forgets everyone but who is in sight")
+
+-- ------------------------------------------------ Mage target, level gate
 MOCK.setTarget(MAGE)
-check(not AskBuffBar:IsShown(), "no bar for a Mage when I am a Mage")
+SlashCmdList.ASKBUFF("clear")
+check(not shown(), "no row for a Mage when I am a Mage")
 AskBuffDB.hideOwn = false
 ns.Changed()
-check(AskBuffBar:IsShown() and bar.buttons[1].entry.key == "ai", "hide-own off: Arcane Intellect offered")
+check(shown() and iconKeys(rowOf("Mira")) == "ai", "hide-own off: Arcane Intellect offered")
 AskBuffDB.hideOwn = true
-ns.Changed()
-
--- ------------------------------------------------ level gate
-MOCK.auras = {}
+SlashCmdList.ASKBUFF("clear")
 MOCK.setTarget(LOWPALA)
-check(not AskBuffBar:IsShown(), "level 10 Paladin: no Wisdom (14) or Kings (20)")
+check(not shown(), "level 10 Paladin: no Wisdom (14) or Kings (20)")
 AskBuffDB.levelGate = false
 ns.Changed()
-check(AskBuffBar:IsShown(), "level gate off: bar shown")
+check(shown() and rowOf("Pip") ~= nil, "level gate off: row shown")
 AskBuffDB.levelGate = true
-ns.Changed()
+SlashCmdList.ASKBUFF("clear")
 
--- ------------------------------------------------ combat, chat lockdown, secret auras
+-- ------------------------------------------------ combat, chat lockdown, secret values
 MOCK.setTarget(PALA)
-check(AskBuffBar:IsShown(), "bar back for Bren")
+check(shown(), "bar back for Bren")
 MOCK.combat = true
 MOCK.fire("PLAYER_REGEN_DISABLED")
-check(not AskBuffBar:IsShown(), "bar hidden in combat")
+check(not shown(), "bar hidden in combat")
 MOCK.aurasSecret = true
 MOCK.fire("UNIT_AURA", "player")
 check(true, "secret auras do not error")
 MOCK.combat = false
 MOCK.aurasSecret = false
 MOCK.fire("PLAYER_REGEN_ENABLED")
-check(AskBuffBar:IsShown(), "bar back after combat")
+check(shown(), "bar back after combat")
 MOCK.chatLocked = true
 MOCK.now = MOCK.now + 600
 n = sentCount()
-bar.buttons[1]:Click("LeftButton")
+iconOf(rowOf("Bren"), "wisdom"):Click("LeftButton")
 check(sentCount() == n and has(MOCK.lastPrint(), "blocked"), "no whisper during chat lockdown")
 MOCK.chatLocked = false
-
--- secret class value on the target
 MOCK.setTarget({ name = "Hidden", surname = "One", class = "PALADIN", level = 60, secretClass = true })
-check(not AskBuffBar:IsShown(), "secret class: no bar, no error")
+SlashCmdList.ASKBUFF("clear")
+check(not shown(), "secret class: no row, no error")
 
--- ------------------------------------------------ right-click menu
+-- ------------------------------------------------ right-click menu (still there)
 MOCK.setTarget(PALA)
 local root = MOCK.openUnitMenu("MENU_UNIT_TARGET", "target")
 local sub = MOCK.find(root, "Ask for a buff")
@@ -207,7 +286,6 @@ check(AskBuffOptions and AskBuffOptions:IsShown(), "settings window opens")
 check(O.pages.buffs:IsShown() and not O.pages.messages:IsShown(), "Buffs page first")
 check(O.tabs.buffs.line:IsShown() and not O.tabs.messages.line:IsShown(), "active tab underlined")
 
--- tick Might on for Paladins and move it to the top
 local function rowFor(key)
   for _, c in ipairs({ O.pages.buffs:GetChildren() }) do
     if c.key == key and c.check then return c end
@@ -219,11 +297,10 @@ mrow.check:Click()
 check(AskBuffCharDB.enabled.might == true, "ticking saves per character")
 mrow.up:Click()
 check(AskBuffCharDB.order.PALADIN[1] == "might", "moved Might to the top")
-check(bar.buttons[1].entry.key == "might", "bar follows the new order")
+check(iconKeys(rowOf("Bren")):sub(1, 5) == "might", "bar follows the new order")
 rowFor("might").down:Click()
 check(AskBuffCharDB.order.PALADIN[2] == "might", "moved it back down")
 
--- Messages page: typing changes the text and the example
 O.tabs.messages:Click()
 check(O.pages.messages:IsShown() and not O.pages.buffs:IsShown(), "Messages page")
 local askBox
@@ -243,18 +320,21 @@ n = sentCount()
 AskBuff_AskTarget()
 check(sentCount() == n + 1 and MOCK.lastSent().msg == "Bren, Blessing of Wisdom pls :)", "custom text used: " .. tostring(MOCK.lastSent().msg))
 
--- Options page: switch the bar off, steppers
 O.tabs.general:Click()
 check(O.pages.general:IsShown(), "Options page")
-local showBarCheck
-for _, c in ipairs({ O.pages.general:GetChildren() }) do
-  if c.__kind == "CheckButton" and c.label and has(c.label:GetText(), "Show the bar") then showBarCheck = c end
+local function checkbox(text)
+  for _, c in ipairs({ O.pages.general:GetChildren() }) do
+    if c.__kind == "CheckButton" and c.label and has(c.label:GetText(), text) then return c end
+  end
 end
+local showBarCheck = checkbox("Show the bar")
 check(showBarCheck and showBarCheck:GetChecked(), "bar checkbox ticked")
 showBarCheck:Click()
-check(AskBuffDB.showBar == false and not AskBuffBar:IsShown(), "unticking hides the bar")
+check(AskBuffDB.showBar == false and not shown(), "unticking hides the bar")
 showBarCheck:Click()
-check(AskBuffBar:IsShown(), "ticking brings it back")
+check(shown(), "ticking brings it back")
+local nearbyCheck = checkbox("List players nearby")
+check(nearbyCheck and nearbyCheck:GetChecked(), "nearby checkbox ticked")
 
 local plusButtons = {}
 local function collect(frame)
@@ -264,27 +344,55 @@ local function collect(frame)
   end
 end
 collect(O.pages.general)
-check(#plusButtons == 3, "three steppers")
+check(#plusButtons == 5, "five steppers")
 plusButtons[1]:Click()
 check(AskBuffDB.cooldown == 70, "cooldown stepper +10 s")
 plusButtons[3]:Click()
+check(AskBuffDB.forgetMinutes == 3, "forget stepper +1 min")
+plusButtons[5]:Click()
 check(math.abs(AskBuffDB.scale - 1.1) < 1e-9 and math.abs(AskBuffBar.__scale - 1.1) < 1e-9, "bar size stepper scales the bar")
 
--- move mode without a target shows the sample bar
+local function platesHint()
+  local box = select(1, O.pages.general:GetChildren())
+  for _, c in ipairs({ O.pages.general:GetChildren() }) do
+    if c.__kind == "Frame" then box = c end
+  end
+  for _, r in ipairs({ box:GetRegions() }) do
+    if r.__kind == "FontString" and has(r:GetText(), "nameplates are off") then return true end
+  end
+  return false
+end
+check(not platesHint(), "no nameplate warning while friendly plates are on")
+MOCK.cvars.nameplateShowFriendlyPlayers = false
+O:Refresh()
+check(platesHint(), "warning when friendly player nameplates are off")
+MOCK.cvars.nameplateShowFriendlyPlayers = true
+
+-- move mode without anyone around shows sample rows
 MOCK.setTarget(nil)
-check(not AskBuffBar:IsShown(), "no target: no bar")
+SlashCmdList.ASKBUFF("clear")
+ns.Changed()
+check(not shown(), "nobody around: no bar")
 ns.Bar:SetMoving(true)
-check(AskBuffBar:IsShown() and has(AskBuffBar.title:GetText(), "drag"), "move mode shows a sample bar")
+check(shown() and has(AskBuffBar.title:GetText(), "drag") and #visibleRows() == 2, "move mode shows two sample rows")
+local n2 = sentCount()
+visibleRows()[1]:Click("LeftButton")
+check(sentCount() == n2, "sample rows send nothing")
 MOCK.dragTo = { "TOPLEFT", UIParent, "TOPLEFT", 100, -200 }
 AskBuffBar.__scripts.OnDragStart(AskBuffBar)
 AskBuffBar.__scripts.OnDragStop(AskBuffBar)
 check(AskBuffDB.barPos and AskBuffDB.barPos[1] == "TOPLEFT" and AskBuffDB.barPos[3] == 100, "position saved")
 AskBuffOptions:Hide()
-check(not ns.Bar.moving and not AskBuffBar:IsShown(), "closing the settings ends move mode")
+check(not ns.Bar.moving and not shown(), "closing the settings ends move mode")
 
--- reset keeps buff choices
+AskBuffDB.hideEmpty = false
+ns.Changed()
+check(shown() and AskBuffBar.empty:IsShown() and #visibleRows() == 0, "hide-when-empty off: empty bar with a note")
+AskBuffDB.hideEmpty = true
+ns.Changed()
+
 ns.ResetSettings()
-check(AskBuffDB.askText == ns.DEFAULTS.askText and AskBuffDB.cooldown == 60, "reset restores texts and numbers")
+check(AskBuffDB.askText == ns.DEFAULTS.askText and AskBuffDB.cooldown == 60 and AskBuffDB.forgetMinutes == 2, "reset restores texts and numbers")
 check(AskBuffCharDB.enabled.might == true, "reset keeps the buff choices")
 check(MOCK.icons.AskBuff ~= nil and AskBuffDB.minimap ~= nil, "reset keeps the minimap entry")
 
@@ -314,12 +422,11 @@ AskBuff_AskTarget()
 check(sentCount() == n + 1 and MOCK.lastSent().target == "Bren-SomeRealm", "realm clients whisper Name-Realm")
 MOCK.regional = true
 
--- ------------------------------------------------ thank-you off, empty thank-you
+-- ------------------------------------------------ thank-you off
 AskBuffDB.autoThanks = false
 MOCK.auras = {}
 MOCK.now = MOCK.now + 7200
 MOCK.setTarget(PRIEST)
-AskBuffDB.onlyMissing = true
 n = sentCount()
 AskBuff_AskTarget()
 MOCK.now = MOCK.now + 2
@@ -335,10 +442,11 @@ if EUI then
   local c = MOCK.eui.calls
   check((c.Shell or 0) == 1, "EUI: settings window shell")
   check((c.Panel or 0) >= 1, "EUI: bar panel")
-  check((c.Checkbox or 0) >= 10, "EUI: checkboxes skinned")
+  check((c.Checkbox or 0) >= 12, "EUI: checkboxes skinned")
   check((c.EditBox or 0) == 2, "EUI: two text boxes")
   check((c.SquareIcon or 0) >= 3, "EUI: icons squared")
-  check(bar.buttons[1].ring.__color and math.abs(bar.buttons[1].ring.__color[1] - 0.2) < 1e-9, "EUI: accent colour on the frame")
+  local b = bar.rows[1].icons[1]
+  check(b.ring.__color and math.abs(b.ring.__color[1] - 0.2) < 1e-9, "EUI: accent colour on the frame")
 end
 
 print(("%d passed, %d failed"):format(passed, failed))
